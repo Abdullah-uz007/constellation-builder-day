@@ -61,9 +61,13 @@ export default function Home() {
   const [tagText, setTagText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [errField, setErrField] = useState<"name" | "tags" | "form" | null>(null);
   const [meId, setMeId] = useState<string | null>(null);
   const [live, setLive] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const tagsRef = useRef<HTMLInputElement>(null);
 
   const fgRef = useRef<any>(null);
   const nodesRef = useRef(new Map<string, GNode>());
@@ -77,6 +81,24 @@ export default function Home() {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  // Escape clears the selection and closes the phone form
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (selected) clearSelection();
+      setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
+
+  // wait a frame so the info card is gone before measuring the free area
+  function clearSelection() {
+    setSelected(null);
+    setTimeout(() => fit(700), 30);
+  }
 
   // frame the graph in the empty space between the headline and the form
   function freeArea() {
@@ -206,7 +228,11 @@ export default function Home() {
       .order("created_at", { ascending: true })
       .limit(2000)
       .then(({ data, error }) => {
-        if (error) setError(error.message);
+        setLoaded(true);
+        if (error) {
+          setError(`Couldn’t load the room: ${error.message}. Refresh to try again.`);
+          setErrField("form");
+        }
         if (data) {
           setPeople(data as Person[]);
           setTimeout(() => fit(0), 900);
@@ -319,17 +345,38 @@ export default function Home() {
       .split(",")
       .map(cleanTag)
       .filter(Boolean);
-    if (cur.includes(t) || cur.length >= 3) return;
+    if (cur.includes(t)) {
+      setTagText(cur.filter((c) => c !== t).join(", "));
+      return;
+    }
+    if (cur.length >= 3) return;
     setTagText([...cur, t].join(", "));
+    if (errField === "tags") {
+      setError("");
+      setErrField(null);
+    }
   }
+
+  const chosen = tagText.split(",").map(cleanTag).filter(Boolean);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError("");
+    setErrField(null);
     const n = name.trim().slice(0, 40);
     const tags = [...new Set(tagText.split(",").map(cleanTag).filter(Boolean))].slice(0, 3);
-    if (!n) return setError("Add your name.");
-    if (tags.length === 0) return setError("Add at least one tag.");
+    if (!n) {
+      setError("Add your name so people can find you.");
+      setErrField("name");
+      nameRef.current?.focus();
+      return;
+    }
+    if (tags.length === 0) {
+      setError("Add at least one tag, like ai or flutter.");
+      setErrField("tags");
+      tagsRef.current?.focus();
+      return;
+    }
     setBusy(true);
     const { data, error } = await supabase
       .from("people")
@@ -337,7 +384,11 @@ export default function Home() {
       .select()
       .single();
     setBusy(false);
-    if (error) return setError(error.message);
+    if (error) {
+      setError(`Couldn’t add you: ${error.message}. Check your connection and try again.`);
+      setErrField("form");
+      return;
+    }
     const p = data as Person;
     try {
       localStorage.setItem("constellation-me", p.id);
@@ -360,7 +411,7 @@ export default function Home() {
     : 0;
 
   return (
-    <main className="fixed inset-0 overflow-hidden text-white">
+    <main className="fixed inset-0 touch-manipulation overflow-hidden text-white">
       {size.w > 0 && (
         <ForceGraph2D
           ref={fgRef}
@@ -379,18 +430,14 @@ export default function Home() {
           linkWidth={(l: any) => (focus && focus.tags.has(l.tag) ? 1.6 : 1)}
           onNodeClick={(node: any) => {
             if (selected === node.id) {
-              setSelected(null);
-              fit(700);
+              clearSelection();
             } else {
               setSelected(node.id);
               fit(700, groupIds(node.id));
             }
           }}
           onBackgroundClick={() => {
-            if (selected) {
-              setSelected(null);
-              fit(700);
-            }
+            if (selected) clearSelection();
           }}
           onEngineStop={() => {
             if (!selected) fit(800);
@@ -458,114 +505,203 @@ export default function Home() {
         />
       )}
 
+      {/* keeps the headline readable when graph lines pass behind it */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-gradient-to-b from-[#121212] via-[#121212]/70 to-transparent sm:h-72"
+      />
+
+      {loaded && people.length === 0 && (
+        <p className="pointer-events-none absolute inset-0 flex items-center justify-center px-8 text-center text-sm text-white/50">
+          No stars yet. Add yourself and be the first.
+        </p>
+      )}
+
       <div
         ref={headerRef}
-        className="enter pointer-events-none absolute left-0 top-0 max-w-2xl p-5 sm:p-8"
+        className="enter pointer-events-none absolute left-0 top-0 max-w-2xl px-5 pb-5 pt-[max(1.25rem,env(safe-area-inset-top))] sm:p-8"
       >
         <p className="text-xs font-medium uppercase tracking-[0.2em] text-[#3ECF8E]">
-          Supabase Builder Day · Peshawar
+          <span translate="no">Supabase</span> Builder Day · Peshawar
         </p>
-        <h1 className="mt-2 text-3xl font-semibold leading-tight tracking-tight sm:text-5xl">
+        <h1 className="mt-2 text-balance text-3xl font-semibold leading-tight tracking-tight sm:text-5xl">
           Everyone here, connected by what they build
         </h1>
-        <p className="mt-3 flex items-center gap-2 text-sm text-white/60">
+        <p aria-live="polite" className="mt-3 flex items-center gap-2 text-sm tabular-nums text-white/60">
           <span
-            className={`inline-block h-2 w-2 rounded-full ${live ? "bg-[#3ECF8E] animate-pulse motion-reduce:animate-none" : "bg-white/30"}`}
+            aria-hidden="true"
+            className={`inline-block h-2 w-2 shrink-0 rounded-full ${live ? "bg-[#3ECF8E] animate-pulse motion-reduce:animate-none" : "bg-white/30"}`}
           />
-          {people.length} people · {sharedCount} shared interests · {live ? "live" : "connecting"}
-          {people.length > 0 && " · tap a star"}
+          {loaded ? (
+            <span>
+              {people.length} people · {sharedCount} shared interests · {live ? "live" : "connecting…"}
+              {people.length > 0 && " · tap a star"}
+            </span>
+          ) : (
+            <span>Loading the room…</span>
+          )}
         </p>
         {focus && (
-          <div className="pointer-events-auto mt-4 max-w-sm rounded-lg border border-[#2E2E2E] bg-[#1C1C1C]/90 p-3 backdrop-blur-md">
-            <p className="font-semibold">{focus.title}</p>
-            <p className="mt-1 text-sm text-white/70">{focus.sub}</p>
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-auto relative mt-4 max-w-sm rounded-lg border border-[#2E2E2E] bg-[#1C1C1C]/90 p-3 pr-11 backdrop-blur-md"
+          >
+            <p className="break-words font-semibold">{focus.title}</p>
+            <p className="mt-1 break-words text-sm text-white/70">{focus.sub}</p>
+            <button
+              type="button"
+              onClick={clearSelection}
+              aria-label="Clear selection"
+              className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center rounded-lg text-lg text-white/50 transition hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3ECF8E]"
+            >
+              <span aria-hidden="true">×</span>
+            </button>
           </div>
         )}
       </div>
 
       <div
         ref={formRef}
-        className="absolute bottom-4 left-4 right-4 sm:bottom-8 sm:left-auto sm:right-8 sm:w-96"
+        className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-4 sm:bottom-8 sm:left-auto sm:right-8 sm:w-96"
       >
-      {!open && (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="min-h-[48px] w-full rounded-lg bg-[#3ECF8E] text-sm font-semibold text-[#0b1a12] shadow-lg transition hover:bg-[#5BE0A3] active:scale-[0.98] sm:hidden"
-        >
-          {me
-            ? `You're the green star · ${myMatches} ${myMatches === 1 ? "match" : "matches"}`
-            : "Add yourself to the constellation"}
-        </button>
-      )}
-      <form
-        onSubmit={onSubmit}
-        className={`${open ? "block" : "hidden"} relative rounded-xl border border-[#2E2E2E] bg-[#1C1C1C]/90 p-4 backdrop-blur-md sm:block`}
-      >
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          aria-label="Close"
-          className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center text-xl text-white/60 hover:text-white sm:hidden"
-        >
-          ×
-        </button>
-        {me ? (
-          <p className="mb-3 pr-8 text-sm text-[#3ECF8E] sm:pr-0">
-            You&apos;re the green star. {myMatches} {myMatches === 1 ? "person shares" : "people share"} a tag
-            with you. Go find them.
-          </p>
-        ) : (
-          <p className="mb-3 pr-8 text-sm text-white/70 sm:pr-0">
-            Add your name and up to three things you build or care about. You&apos;ll light up next to
-            everyone who shares them.
-          </p>
+        {!open && (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="min-h-[48px] w-full rounded-lg bg-[#3ECF8E] text-sm font-semibold text-[#0b1a12] shadow-lg transition hover:bg-[#5BE0A3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3ECF8E] active:scale-[0.98] sm:hidden"
+          >
+            {me
+              ? `You’re the green star · ${myMatches} ${myMatches === 1 ? "match" : "matches"}`
+              : "Add yourself to the constellation"}
+          </button>
         )}
-        <label htmlFor="name" className="mb-1 block text-xs font-medium text-white/60">
-          Name
-        </label>
-        <input
-          id="name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Your name"
-          maxLength={40}
-          className="mb-3 min-h-[44px] w-full rounded-lg border border-[#2E2E2E] bg-[#121212] px-3 text-base outline-none transition placeholder:text-white/35 focus:border-[#3ECF8E] focus:ring-1 focus:ring-[#3ECF8E] sm:text-sm"
-        />
-        <label htmlFor="tags" className="mb-1 block text-xs font-medium text-white/60">
-          Up to 3 tags, comma separated
-        </label>
-        <input
-          id="tags"
-          value={tagText}
-          onChange={(e) => setTagText(e.target.value)}
-          placeholder="ai, flutter, climate"
-          className="mb-3 min-h-[44px] w-full rounded-lg border border-[#2E2E2E] bg-[#121212] px-3 text-base outline-none transition placeholder:text-white/35 focus:border-[#3ECF8E] focus:ring-1 focus:ring-[#3ECF8E] sm:text-sm"
-        />
-        {popular.length > 0 && (
-          <div className="mb-3 flex flex-wrap gap-1.5">
-            {popular.map((t) => (
-              <button
-                type="button"
-                key={t}
-                onClick={() => addChip(t)}
-                className="min-h-[44px] rounded-full border border-[#2E2E2E] bg-[#121212] px-3 text-xs transition hover:-translate-y-px hover:border-[#3ECF8E]/60 active:translate-y-0 sm:min-h-[30px]"
-                style={{ color: tagColor(t) }}
-              >
-                #{t}
-              </button>
-            ))}
-          </div>
-        )}
-        <button
-          type="submit"
-          disabled={busy}
-          className="min-h-[44px] w-full rounded-lg bg-[#3ECF8E] text-sm font-semibold text-[#0b1a12] transition hover:bg-[#5BE0A3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3ECF8E] active:scale-[0.98] disabled:opacity-50"
+        <form
+          onSubmit={onSubmit}
+          noValidate
+          className={`${open ? "block" : "hidden"} relative rounded-xl border border-[#2E2E2E] bg-[#1C1C1C]/90 p-4 backdrop-blur-md sm:block`}
         >
-          {busy ? "Adding…" : me ? "Add someone else" : "Add me to the constellation"}
-        </button>
-        {error && <p className="mt-2 text-xs text-red-300">{error}</p>}
-      </form>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-label="Close form"
+            className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center rounded-lg text-xl text-white/60 transition hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3ECF8E] sm:hidden"
+          >
+            <span aria-hidden="true">×</span>
+          </button>
+          {me ? (
+            <p className="mb-3 pr-8 text-sm text-[#3ECF8E] sm:pr-0">
+              You’re the green star. {myMatches} {myMatches === 1 ? "person shares" : "people share"} a tag
+              with you. Go find them.
+            </p>
+          ) : (
+            <p className="mb-3 pr-8 text-sm text-white/70 sm:pr-0">
+              Add your name and up to three things you build or care about. You’ll light up next to
+              everyone who shares them.
+            </p>
+          )}
+          <label htmlFor="name" className="mb-1 block text-xs font-medium text-white/60">
+            Name
+          </label>
+          <input
+            id="name"
+            name="name"
+            ref={nameRef}
+            autoComplete="name"
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (errField === "name") {
+                setError("");
+                setErrField(null);
+              }
+            }}
+            placeholder="Your name…"
+            maxLength={40}
+            aria-invalid={errField === "name"}
+            aria-describedby={errField === "name" ? "field-error" : undefined}
+            className="mb-3 min-h-[44px] w-full rounded-lg border border-[#2E2E2E] bg-[#121212] px-3 text-base outline-none transition placeholder:text-white/35 focus:border-[#3ECF8E] focus:ring-1 focus:ring-[#3ECF8E] aria-[invalid=true]:border-red-400/70 sm:text-sm"
+          />
+          {errField === "name" && (
+            <p id="field-error" aria-live="polite" className="-mt-2 mb-3 text-xs text-red-300">
+              {error}
+            </p>
+          )}
+          <label htmlFor="tags" className="mb-1 block text-xs font-medium text-white/60">
+            Up to 3 tags, comma separated
+          </label>
+          <input
+            id="tags"
+            name="tags"
+            ref={tagsRef}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={tagText}
+            onChange={(e) => {
+              setTagText(e.target.value);
+              if (errField === "tags") {
+                setError("");
+                setErrField(null);
+              }
+            }}
+            placeholder="ai, flutter, climate…"
+            aria-invalid={errField === "tags"}
+            aria-describedby={errField === "tags" ? "field-error" : undefined}
+            className="mb-3 min-h-[44px] w-full rounded-lg border border-[#2E2E2E] bg-[#121212] px-3 text-base outline-none transition placeholder:text-white/35 focus:border-[#3ECF8E] focus:ring-1 focus:ring-[#3ECF8E] aria-[invalid=true]:border-red-400/70 sm:text-sm"
+          />
+          {errField === "tags" && (
+            <p id="field-error" aria-live="polite" className="-mt-2 mb-3 text-xs text-red-300">
+              {error}
+            </p>
+          )}
+          {popular.length > 0 && (
+            <div className="mb-3">
+              <p className="mb-1.5 text-xs text-white/40">Popular here, tap to add</p>
+              <div className="flex flex-wrap gap-1.5">
+                {popular.map((t) => {
+                  const on = chosen.includes(t);
+                  const full = chosen.length >= 3 && !on;
+                  return (
+                    <button
+                      type="button"
+                      key={t}
+                      onClick={() => addChip(t)}
+                      aria-pressed={on}
+                      disabled={full}
+                      className={`min-h-[44px] rounded-full border px-3 text-xs transition hover:-translate-y-px active:translate-y-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3ECF8E] disabled:pointer-events-none disabled:opacity-35 sm:min-h-[30px] ${
+                        on
+                          ? "border-[#3ECF8E] bg-[#3ECF8E]/10"
+                          : "border-[#2E2E2E] bg-[#121212] hover:border-[#3ECF8E]/60"
+                      }`}
+                      style={{ color: tagColor(t) }}
+                    >
+                      {on ? "✓ " : ""}#{t}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={busy}
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#3ECF8E] text-sm font-semibold text-[#0b1a12] transition hover:bg-[#5BE0A3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3ECF8E] active:scale-[0.98] disabled:opacity-60"
+          >
+            {busy && (
+              <span
+                aria-hidden="true"
+                className="h-4 w-4 animate-spin rounded-full border-2 border-[#0b1a12]/30 border-t-[#0b1a12] motion-reduce:animate-none"
+              />
+            )}
+            {busy ? "Adding…" : me ? "Add someone else" : "Add me to the constellation"}
+          </button>
+          {errField === "form" && (
+            <p aria-live="polite" className="mt-2 text-xs text-red-300">
+              {error}
+            </p>
+          )}
+        </form>
       </div>
     </main>
   );

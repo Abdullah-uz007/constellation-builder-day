@@ -13,11 +13,11 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Constellation · Who's building what at Builder Day",
+  title: "Constellation · Who’s building what at Builder Day",
   description:
     "Add your name and three tags. See everyone in the room as a live constellation, connected by what they build.",
   openGraph: {
-    title: "Constellation · Who's building what at Builder Day",
+    title: "Constellation · Who’s building what at Builder Day",
     description:
       "Add your name and three tags. See everyone in the room as a live constellation, connected by what they build.",
     type: "website",
@@ -32,6 +32,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
+      style={{ colorScheme: "dark" }}
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">{children}</body>
