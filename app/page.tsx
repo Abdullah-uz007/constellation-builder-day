@@ -149,6 +149,15 @@ export default function Home() {
   const [findMe, setFindMe] = useState("");
   const [roll, setRoll] = useState(0);
   const [hasKey, setHasKey] = useState(false);
+  const [qrBig, setQrBig] = useState(false);
+  useEffect(() => {
+    if (!qrBig) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setQrBig(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [qrBig]);
   const [floats, setFloats] = useState<{ id: string; e: string; x: number }[]>([]);
   const [toasts, setToasts] = useState<{ id: string; text: string; actionId?: string }[]>([]);
   const [busy, setBusy] = useState(false);
@@ -1055,6 +1064,40 @@ export default function Home() {
           )}
         </form>
       </div>
+
+      {/* laptops and projectors only: on a phone you are already here */}
+      <button
+        type="button"
+        onClick={() => setQrBig(true)}
+        aria-label="Show a big QR code so others can join"
+        className="absolute bottom-24 left-8 hidden flex-col items-center gap-1.5 rounded-xl border border-[#2E2E2E] bg-[#1C1C1C]/90 p-3 backdrop-blur-md transition hover:-translate-y-0.5 hover:border-[#3ECF8E]/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3ECF8E] lg:flex"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/qr.svg" alt="" width={112} height={112} className="rounded-md bg-white p-1" />
+        <span className="text-xs font-medium text-white/70">Scan to join · tap to enlarge</span>
+      </button>
+
+      {qrBig && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Scan to join"
+          onClick={() => setQrBig(false)}
+          className="fixed inset-0 z-30 flex flex-col items-center justify-center gap-5 bg-[#121212]/95 p-6 text-center backdrop-blur-sm"
+        >
+          <p className="text-balance text-3xl font-semibold sm:text-5xl">Scan to join the constellation</p>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/qr.svg"
+            alt="QR code for constellation-eight-woad.vercel.app"
+            className="aspect-square h-auto w-[min(70vw,58vh)] rounded-2xl bg-white p-4"
+          />
+          <p className="text-lg text-white/70" translate="no">
+            constellation-eight-woad.vercel.app
+          </p>
+          <p className="text-sm text-white/40">Tap anywhere or press Esc to close</p>
+        </div>
+      )}
 
       <div
         role="group"
