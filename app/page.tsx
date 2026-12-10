@@ -50,7 +50,45 @@ export default function Home() {
   const fgRef = useRef<any>(null);
   const nodesRef = useRef(new Map<string, GNode>());
   const bornRef = useRef(new Map<string, number>());
-  const fittedRef = useRef(false);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  // frame the graph in the empty space between the headline and the form
+  function fit(ms = 700) {
+    const fg = fgRef.current;
+    if (!fg || nodesRef.current.size === 0) return;
+    const bb = fg.getGraphBbox();
+    if (!bb) return;
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const mobile = W < 640;
+    const top = headerRef.current?.getBoundingClientRect().bottom ?? 0;
+    const formRect = formRef.current?.getBoundingClientRect();
+    const bottom = mobile && formRect ? formRect.top : H;
+    const right = !mobile && formRect ? formRect.left : W;
+    const pad = 40;
+    const gw = Math.max(bb.x[1] - bb.x[0], 1);
+    const gh = Math.max(bb.y[1] - bb.y[0], 1);
+    const z = Math.max(0.2, Math.min((right - 2 * pad) / gw, (bottom - top - 2 * pad) / gh, 4));
+    const cx = (bb.x[0] + bb.x[1]) / 2;
+    const cy = (bb.y[0] + bb.y[1]) / 2;
+    const sx = right / 2;
+    const sy = top + (bottom - top) / 2;
+    fg.zoom(z, ms);
+    fg.centerAt(cx + (W / 2 - sx) / z, cy + (H / 2 - sy) / z, ms);
+  }
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      const fg = fgRef.current;
+      if (!fg) return;
+      fg.d3Force("charge")?.strength(-110);
+      fg.d3Force("link")?.distance(45);
+      fg.d3ReheatSimulation();
+      clearInterval(id);
+    }, 100);
+    return () => clearInterval(id);
+  }, []);
 
   function addPerson(p: Person, animate: boolean) {
     if (animate && !nodesRef.current.has(p.id)) {
@@ -83,7 +121,11 @@ export default function Home() {
       .limit(2000)
       .then(({ data, error }) => {
         if (error) setError(error.message);
-        if (data) setPeople(data as Person[]);
+        if (data) {
+          setPeople(data as Person[]);
+          setTimeout(() => fit(0), 900);
+          setTimeout(() => fit(800), 2500);
+        }
       });
 
     const channel = supabase
@@ -243,7 +285,8 @@ export default function Home() {
           graphData={graphData}
           backgroundColor="rgba(0,0,0,0)"
           nodeId="id"
-          cooldownTime={20000}
+          cooldownTime={7000}
+          warmupTicks={80}
           linkColor={(l: any) =>
             focus && !focus.tags.has(l.tag)
               ? "rgba(255,255,255,0.03)"
@@ -256,10 +299,7 @@ export default function Home() {
           }}
           onBackgroundClick={() => setSelected(null)}
           onEngineStop={() => {
-            if (!fittedRef.current && fgRef.current) {
-              fittedRef.current = true;
-              fgRef.current.zoomToFit(600, 80);
-            }
+            if (!selected) fit(800);
           }}
           nodePointerAreaPaint={(node: any, color: string, ctx: CanvasRenderingContext2D) => {
             ctx.fillStyle = color;
@@ -316,7 +356,7 @@ export default function Home() {
         />
       )}
 
-      <div className="pointer-events-none absolute left-0 top-0 max-w-2xl p-5 sm:p-8">
+      <div ref={headerRef} className="pointer-events-none absolute left-0 top-0 max-w-2xl p-5 sm:p-8">
         <p className="text-xs uppercase tracking-[0.2em] text-white/50">
           Supabase Builder Day · Peshawar
         </p>
@@ -339,6 +379,7 @@ export default function Home() {
       </div>
 
       <form
+        ref={formRef}
         onSubmit={onSubmit}
         className="absolute bottom-4 left-4 right-4 rounded-2xl border border-white/10 bg-black/50 p-4 backdrop-blur-md sm:bottom-8 sm:left-auto sm:right-8 sm:w-96"
       >
