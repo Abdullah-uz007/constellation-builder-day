@@ -107,7 +107,8 @@ export default function Home() {
     const mobile = W < 640;
     const top = headerRef.current?.getBoundingClientRect().bottom ?? 0;
     const formRect = formRef.current?.getBoundingClientRect();
-    const bottom = mobile && formRect ? formRect.top : H;
+    // phones: leave room for the collapsed button only; the open form sits over the graph
+    const bottom = mobile && formRect && formRect.height < 100 ? formRect.top : H;
     const right = !mobile && formRect ? formRect.left : W;
     return { W, H, top, bottom, right, sx: right / 2, sy: top + (bottom - top) / 2 };
   }
