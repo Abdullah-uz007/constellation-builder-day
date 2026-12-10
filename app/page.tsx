@@ -51,7 +51,14 @@ export default function Home() {
   const nodesRef = useRef(new Map<string, GNode>());
   const bornRef = useRef(new Map<string, number>());
   const headerRef = useRef<HTMLDivElement>(null);
-  const formRef = useRef<HTMLFormElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => fit(500), 60);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   // frame the graph in the empty space between the headline and the form
   function fit(ms = 700) {
@@ -259,6 +266,7 @@ export default function Home() {
     setMeId(p.id);
     addPerson(p, true);
     setSelected(p.id);
+    setOpen(false);
     setName("");
     setTagText("");
     setTimeout(() => {
@@ -344,12 +352,14 @@ export default function Home() {
             ctx.fillStyle = isMe ? "#ffd25a" : "#f4f7ff";
             ctx.fill();
 
-            const fs = 11 / scale;
-            ctx.font = `${isMe ? 700 : 400} ${fs}px sans-serif`;
-            ctx.textAlign = "center";
-            ctx.textBaseline = "top";
-            ctx.fillStyle = isMe ? "#ffd25a" : "rgba(255,255,255,0.8)";
-            ctx.fillText(isMe ? `${node.label} (you)` : node.label, node.x, node.y + r + 2 / scale);
+            if (isMe || scale >= 1.2 || age < 4000 || (focus && focus.ids.has(node.id))) {
+              const fs = 11 / scale;
+              ctx.font = `${isMe ? 700 : 400} ${fs}px sans-serif`;
+              ctx.textAlign = "center";
+              ctx.textBaseline = "top";
+              ctx.fillStyle = isMe ? "#ffd25a" : "rgba(255,255,255,0.8)";
+              ctx.fillText(isMe ? `${node.label} (you)` : node.label, node.x, node.y + r + 2 / scale);
+            }
             ctx.globalAlpha = 1;
           }}
           autoPauseRedraw={false}
@@ -378,11 +388,33 @@ export default function Home() {
         )}
       </div>
 
-      <form
+      <div
         ref={formRef}
-        onSubmit={onSubmit}
-        className="absolute bottom-4 left-4 right-4 rounded-2xl border border-white/10 bg-black/50 p-4 backdrop-blur-md sm:bottom-8 sm:left-auto sm:right-8 sm:w-96"
+        className="absolute bottom-4 left-4 right-4 sm:bottom-8 sm:left-auto sm:right-8 sm:w-96"
       >
+      {!open && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="w-full rounded-2xl bg-white py-3 text-sm font-semibold text-black shadow-lg sm:hidden"
+        >
+          {me
+            ? `You're the gold star · ${myMatches} ${myMatches === 1 ? "match" : "matches"}`
+            : "Add yourself to the constellation"}
+        </button>
+      )}
+      <form
+        onSubmit={onSubmit}
+        className={`${open ? "block" : "hidden"} relative rounded-2xl border border-white/10 bg-black/50 p-4 backdrop-blur-md sm:block`}
+      >
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          aria-label="Close"
+          className="absolute right-3 top-2 text-lg text-white/50 sm:hidden"
+        >
+          ×
+        </button>
         {me ? (
           <p className="mb-3 text-sm text-amber-200">
             You&apos;re the gold star. {myMatches} {myMatches === 1 ? "person shares" : "people share"} a tag
@@ -431,6 +463,7 @@ export default function Home() {
         </button>
         {error && <p className="mt-2 text-xs text-red-300">{error}</p>}
       </form>
+      </div>
     </main>
   );
 }
