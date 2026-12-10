@@ -1019,7 +1019,7 @@ export default function Home() {
             {e}
           </button>
         ))}
-        <span className="ml-1 text-xs text-white/40">React. Everyone sees it.</span>
+        <span className="ml-1 hidden text-xs text-white/40 lg:inline">React. Everyone sees it.</span>
       </div>
     </main>
   );
