@@ -81,17 +81,49 @@ export default function Home() {
     fg.centerAt(x + (a.W / 2 - a.sx) / z, y + (a.H / 2 - a.sy) / z, ms);
   }
 
-  function fit(ms = 700) {
+  // fit the whole graph, or only the given node ids (leaving room for the info card)
+  function fit(ms = 700, ids?: Set<string>) {
     const fg = fgRef.current;
     if (!fg || nodesRef.current.size === 0) return;
-    const bb = fg.getGraphBbox();
+    let bb = fg.getGraphBbox();
+    if (ids) {
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (const id of ids) {
+        const n = nodesRef.current.get(id);
+        if (n && n.x != null && n.y != null) {
+          xs.push(n.x);
+          ys.push(n.y);
+        }
+      }
+      if (xs.length) bb = { x: [Math.min(...xs), Math.max(...xs)], y: [Math.min(...ys), Math.max(...ys)] };
+    }
     if (!bb) return;
     const a = freeArea();
+    const top = ids ? a.top + 120 : a.top;
     const pad = 40;
     const gw = Math.max(bb.x[1] - bb.x[0], 1);
     const gh = Math.max(bb.y[1] - bb.y[0], 1);
-    const z = Math.max(0.2, Math.min((a.right - 2 * pad) / gw, (a.bottom - a.top - 2 * pad) / gh, 4));
-    moveTo((bb.x[0] + bb.x[1]) / 2, (bb.y[0] + bb.y[1]) / 2, z, ms);
+    const z = Math.max(0.2, Math.min((a.right - 2 * pad) / gw, (a.bottom - top - 2 * pad) / gh, 3));
+    const x = (bb.x[0] + bb.x[1]) / 2;
+    const y = (bb.y[0] + bb.y[1]) / 2;
+    const sy = top + (a.bottom - top) / 2;
+    fg.zoom(z, ms);
+    fg.centerAt(x + (a.W / 2 - a.sx) / z, y + (a.H / 2 - sy) / z, ms);
+  }
+
+  function groupIds(id: string) {
+    const ids = new Set<string>([id]);
+    if (id.startsWith("tag:")) {
+      const tag = id.slice(4);
+      for (const p of people) if (p.tags.includes(tag)) ids.add(p.id);
+      return ids;
+    }
+    const p = people.find((q) => q.id === id);
+    if (!p) return ids;
+    for (const t of p.tags) ids.add("tag:" + t);
+    for (const q of people) if (q.tags.some((t) => p.tags.includes(t))) ids.add(q.id);
+    return ids;
   }
 
   useEffect(() => {
@@ -313,7 +345,7 @@ export default function Home() {
               fit(700);
             } else {
               setSelected(node.id);
-              moveTo(node.x, node.y, Math.max(fgRef.current?.zoom() ?? 1, 1.6), 700);
+              fit(700, groupIds(node.id));
             }
           }}
           onBackgroundClick={() => {
