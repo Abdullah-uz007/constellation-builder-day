@@ -90,13 +90,34 @@ export default function Home() {
     return { W, H, top, bottom, right, sx: right / 2, sy: top + (bottom - top) / 2 };
   }
 
-  // put graph point (x, y) in the middle of the free area at zoom z
-  function moveTo(x: number, y: number, z: number, ms: number) {
+  // one animation for zoom + center (two separate force-graph transitions cancel each other)
+  const animRef = useRef(0);
+  function animateTo(x: number, y: number, z: number, ms: number) {
     const fg = fgRef.current;
     if (!fg) return;
+    cancelAnimationFrame(animRef.current);
+    if (!ms) {
+      fg.zoom(z);
+      fg.centerAt(x, y);
+      return;
+    }
+    const k0 = fg.zoom();
+    const c0 = fg.centerAt();
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - t0) / ms);
+      const e = 1 - Math.pow(1 - t, 3);
+      fg.zoom(k0 + (z - k0) * e);
+      fg.centerAt(c0.x + (x - c0.x) * e, c0.y + (y - c0.y) * e);
+      if (t < 1) animRef.current = requestAnimationFrame(step);
+    };
+    animRef.current = requestAnimationFrame(step);
+  }
+
+  // put graph point (x, y) in the middle of the free area at zoom z
+  function moveTo(x: number, y: number, z: number, ms: number) {
     const a = freeArea();
-    fg.zoom(z, ms);
-    fg.centerAt(x + (a.W / 2 - a.sx) / z, y + (a.H / 2 - a.sy) / z, ms);
+    animateTo(x + (a.W / 2 - a.sx) / z, y + (a.H / 2 - a.sy) / z, z, ms);
   }
 
   // fit the whole graph, or only the given node ids (leaving room for the info card)
@@ -126,8 +147,7 @@ export default function Home() {
     const x = (bb.x[0] + bb.x[1]) / 2;
     const y = (bb.y[0] + bb.y[1]) / 2;
     const sy = top + (a.bottom - top) / 2;
-    fg.zoom(z, ms);
-    fg.centerAt(x + (a.W / 2 - a.sx) / z, y + (a.H / 2 - sy) / z, ms);
+    animateTo(x + (a.W / 2 - a.sx) / z, y + (a.H / 2 - sy) / z, z, ms);
   }
 
   function groupIds(id: string) {
