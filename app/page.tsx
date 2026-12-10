@@ -640,7 +640,7 @@ export default function Home() {
           <div
             role="status"
             aria-live="polite"
-            className="pointer-events-auto relative mt-4 max-w-sm rounded-lg border border-[#2E2E2E] bg-[#1C1C1C]/90 p-3 pr-11 backdrop-blur-md"
+            className="pointer-events-auto relative mt-4 max-w-xs rounded-lg border border-[#2E2E2E] bg-[#1C1C1C]/90 p-3 pr-11 backdrop-blur-md lg:max-w-sm"
           >
             <p className="break-words font-semibold">
               {focus.title}
@@ -692,7 +692,7 @@ export default function Home() {
 
       <div
         ref={formRef}
-        className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-4 sm:bottom-8 sm:left-auto sm:right-8 sm:w-96"
+        className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-4 sm:bottom-8 sm:left-auto sm:right-8 sm:w-80 lg:w-96"
       >
         {!open && (
           <button
