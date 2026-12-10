@@ -1,69 +1,328 @@
-import Image from "next/image";
+/* eslint-disable @typescript-eslint/no-explicit-any */
+"use client";
+
+import dynamic from "next/dynamic";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { supabase, Person } from "@/lib/supabase";
+
+const ForceGraph2D = dynamic(() => import("react-force-graph-2d"), {
+  ssr: false,
+}) as any;
+
+type GNode = {
+  id: string;
+  kind: "person" | "tag";
+  label: string;
+  count?: number;
+  x?: number;
+  y?: number;
+  vx?: number;
+  vy?: number;
+};
+
+function cleanTag(t: string) {
+  return t
+    .trim()
+    .toLowerCase()
+    .replace(/^#+/, "")
+    .replace(/\s+/g, "-")
+    .replace(/[^a-z0-9+.#-]/g, "")
+    .slice(0, 20);
+}
+
+function hue(s: string) {
+  let h = 7;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
+  return h;
+}
 
 export default function Home() {
+  const [people, setPeople] = useState<Person[]>([]);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [name, setName] = useState("");
+  const [tagText, setTagText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [meId, setMeId] = useState<string | null>(null);
+  const [live, setLive] = useState(false);
+
+  const fgRef = useRef<any>(null);
+  const nodesRef = useRef(new Map<string, GNode>());
+  const bornRef = useRef(new Map<string, number>());
+  const fittedRef = useRef(false);
+
+  function addPerson(p: Person, animate: boolean) {
+    if (animate && !nodesRef.current.has(p.id)) {
+      // spawn far out so the node visibly flies in
+      const a = Math.random() * Math.PI * 2;
+      nodesRef.current.set(p.id, {
+        id: p.id,
+        kind: "person",
+        label: p.name,
+        x: Math.cos(a) * 600,
+        y: Math.sin(a) * 600,
+      });
+      bornRef.current.set(p.id, Date.now());
+    }
+    setPeople((prev) => (prev.some((q) => q.id === p.id) ? prev : [...prev, p]));
+  }
+
+  useEffect(() => {
+    const onResize = () => setSize({ w: window.innerWidth, h: window.innerHeight });
+    onResize();
+    window.addEventListener("resize", onResize);
+    try {
+      setMeId(localStorage.getItem("constellation-me"));
+    } catch {}
+
+    supabase
+      .from("people")
+      .select("*")
+      .order("created_at", { ascending: true })
+      .limit(2000)
+      .then(({ data, error }) => {
+        if (error) setError(error.message);
+        if (data) setPeople(data as Person[]);
+      });
+
+    const channel = supabase
+      .channel("people-inserts")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "people" },
+        (payload) => addPerson(payload.new as Person, true)
+      )
+      .subscribe((status) => setLive(status === "SUBSCRIBED"));
+
+    return () => {
+      window.removeEventListener("resize", onResize);
+      supabase.removeChannel(channel);
+    };
+  }, []);
+
+  const tagCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of people) for (const t of p.tags) m.set(t, (m.get(t) || 0) + 1);
+    return m;
+  }, [people]);
+
+  const graphData = useMemo(() => {
+    const map = nodesRef.current;
+    const nodes: GNode[] = [];
+    const links: { source: string; target: string; tag: string }[] = [];
+    for (const p of people) {
+      let n = map.get(p.id);
+      if (!n) {
+        n = { id: p.id, kind: "person", label: p.name };
+        map.set(p.id, n);
+      }
+      nodes.push(n);
+      for (const t of p.tags) links.push({ source: p.id, target: "tag:" + t, tag: t });
+    }
+    for (const [t, c] of tagCounts) {
+      const id = "tag:" + t;
+      let n = map.get(id);
+      if (!n) {
+        n = { id, kind: "tag", label: t };
+        map.set(id, n);
+      }
+      n.count = c;
+      nodes.push(n);
+    }
+    return { nodes, links };
+  }, [people, tagCounts]);
+
+  const popular = useMemo(
+    () =>
+      [...tagCounts.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .map(([t]) => t),
+    [tagCounts]
+  );
+
+  const sharedCount = useMemo(
+    () => [...tagCounts.values()].filter((c) => c > 1).length,
+    [tagCounts]
+  );
+
+  function addChip(t: string) {
+    const cur = tagText
+      .split(",")
+      .map(cleanTag)
+      .filter(Boolean);
+    if (cur.includes(t) || cur.length >= 3) return;
+    setTagText([...cur, t].join(", "));
+  }
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    const n = name.trim().slice(0, 40);
+    const tags = [...new Set(tagText.split(",").map(cleanTag).filter(Boolean))].slice(0, 3);
+    if (!n) return setError("Add your name.");
+    if (tags.length === 0) return setError("Add at least one tag.");
+    setBusy(true);
+    const { data, error } = await supabase
+      .from("people")
+      .insert({ name: n, tags })
+      .select()
+      .single();
+    setBusy(false);
+    if (error) return setError(error.message);
+    const p = data as Person;
+    try {
+      localStorage.setItem("constellation-me", p.id);
+    } catch {}
+    setMeId(p.id);
+    addPerson(p, true);
+    setName("");
+    setTagText("");
+  }
+
+  const me = people.find((p) => p.id === meId);
+  const myMatches = me
+    ? people.filter((p) => p.id !== me.id && p.tags.some((t) => me.tags.includes(t))).length
+    : 0;
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <main className="fixed inset-0 overflow-hidden text-white">
+      {size.w > 0 && (
+        <ForceGraph2D
+          ref={fgRef}
+          width={size.w}
+          height={size.h}
+          graphData={graphData}
+          backgroundColor="rgba(0,0,0,0)"
+          nodeId="id"
+          cooldownTime={20000}
+          linkColor={(l: any) => `hsla(${hue(l.tag)}, 80%, 70%, 0.22)`}
+          linkWidth={1}
+          onEngineStop={() => {
+            if (!fittedRef.current && fgRef.current) {
+              fittedRef.current = true;
+              fgRef.current.zoomToFit(600, 80);
+            }
+          }}
+          nodePointerAreaPaint={(node: any, color: string, ctx: CanvasRenderingContext2D) => {
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, 8, 0, 2 * Math.PI);
+            ctx.fill();
+          }}
+          nodeCanvasObject={(node: any, ctx: CanvasRenderingContext2D, scale: number) => {
+            if (node.kind === "tag") {
+              const c = node.count || 1;
+              const fs = Math.min(10 + c * 1.5, 22) / scale;
+              ctx.font = `600 ${fs}px sans-serif`;
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillStyle = `hsla(${hue(node.label)}, 85%, 72%, ${c > 1 ? 0.95 : 0.5})`;
+              ctx.fillText("#" + node.label, node.x, node.y);
+              return;
+            }
+            const isMe = node.id === meId;
+            const born = bornRef.current.get(node.id);
+            const age = born ? Date.now() - born : Infinity;
+            const r = (isMe ? 6 : 4) / Math.sqrt(scale);
+
+            if (age < 4000) {
+              const t = age / 4000;
+              ctx.beginPath();
+              ctx.arc(node.x, node.y, r + (30 * t) / scale, 0, 2 * Math.PI);
+              ctx.strokeStyle = `rgba(255,220,120,${1 - t})`;
+              ctx.lineWidth = 2 / scale;
+              ctx.stroke();
+            }
+
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, r * 2.4, 0, 2 * Math.PI);
+            ctx.fillStyle = isMe ? "rgba(255,210,90,0.25)" : "rgba(170,200,255,0.12)";
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, r, 0, 2 * Math.PI);
+            ctx.fillStyle = isMe ? "#ffd25a" : "#f4f7ff";
+            ctx.fill();
+
+            const fs = 11 / scale;
+            ctx.font = `${isMe ? 700 : 400} ${fs}px sans-serif`;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "top";
+            ctx.fillStyle = isMe ? "#ffd25a" : "rgba(255,255,255,0.8)";
+            ctx.fillText(isMe ? `${node.label} (you)` : node.label, node.x, node.y + r + 2 / scale);
+          }}
+          autoPauseRedraw={false}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+      )}
+
+      <div className="pointer-events-none absolute left-0 top-0 max-w-2xl p-5 sm:p-8">
+        <p className="text-xs uppercase tracking-[0.2em] text-white/50">
+          Supabase Builder Day · Peshawar
+        </p>
+        <h1 className="mt-2 text-3xl font-semibold leading-tight tracking-tight sm:text-5xl">
+          Everyone here, connected by what they build
+        </h1>
+        <p className="mt-3 flex items-center gap-2 text-sm text-white/60">
+          <span
+            className={`inline-block h-2 w-2 rounded-full ${live ? "bg-emerald-400 animate-pulse" : "bg-white/30"}`}
+          />
+          {people.length} people · {sharedCount} shared interests · {live ? "live" : "connecting"}
+        </p>
+      </div>
+
+      <form
+        onSubmit={onSubmit}
+        className="absolute bottom-4 left-4 right-4 rounded-2xl border border-white/10 bg-black/50 p-4 backdrop-blur-md sm:bottom-8 sm:left-auto sm:right-8 sm:w-96"
+      >
+        {me ? (
+          <p className="mb-3 text-sm text-amber-200">
+            You&apos;re the gold star. {myMatches} {myMatches === 1 ? "person shares" : "people share"} a tag
+            with you. Go find them.
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+        ) : (
+          <p className="mb-3 text-sm text-white/70">
+            Add your name and up to three things you build or care about. You&apos;ll light up next to
+            everyone who shares them.
+          </p>
+        )}
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Your name"
+          maxLength={40}
+          className="mb-2 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/40 focus:border-white/30"
+        />
+        <input
+          value={tagText}
+          onChange={(e) => setTagText(e.target.value)}
+          placeholder="ai, flutter, climate"
+          className="mb-2 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/40 focus:border-white/30"
+        />
+        {popular.length > 0 && (
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {popular.map((t) => (
+              <button
+                type="button"
+                key={t}
+                onClick={() => addChip(t)}
+                className="rounded-full border border-white/10 px-2 py-0.5 text-xs text-white/70 hover:border-white/30 hover:text-white"
+                style={{ color: `hsl(${hue(t)}, 85%, 75%)` }}
+              >
+                #{t}
+              </button>
+            ))}
+          </div>
+        )}
+        <button
+          type="submit"
+          disabled={busy}
+          className="w-full rounded-lg bg-white py-2 text-sm font-semibold text-black transition hover:bg-white/90 disabled:opacity-50"
+        >
+          {busy ? "Adding…" : me ? "Add someone else" : "Add me to the constellation"}
+        </button>
+        {error && <p className="mt-2 text-xs text-red-300">{error}</p>}
+      </form>
+    </main>
   );
 }
