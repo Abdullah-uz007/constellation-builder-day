@@ -132,6 +132,9 @@ const GENERIC = [
   "What would you build with one more hour?",
 ];
 
+// reactions anyone can send; incoming broadcasts outside this set are ignored
+const EMOJIS = ["🔥", "🚀", "👏", "😂", "💚"];
+
 function opener(tags: string[], seed: number) {
   const pool = tags.flatMap((t) => OPENERS[t] ?? []);
   const all = pool.length ? pool : GENERIC;
@@ -145,6 +148,8 @@ export default function Home() {
   const [tagText, setTagText] = useState("");
   const [findMe, setFindMe] = useState("");
   const [roll, setRoll] = useState(0);
+  const [floats, setFloats] = useState<{ id: string; e: string; x: number }[]>([]);
+  const [toasts, setToasts] = useState<{ id: string; text: string; actionId?: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [errField, setErrField] = useState<"name" | "tags" | "form" | null>(null);
@@ -157,6 +162,12 @@ export default function Home() {
   // latest people for timers and callbacks that outlive a render
   const peopleRef = useRef<Person[]>([]);
   peopleRef.current = people;
+  const meIdRef = useRef<string | null>(null);
+  meIdRef.current = meId;
+  const channelRef = useRef<any>(null);
+  const waveRef = useRef(new Map<string, number>());
+  const lastEmojiRef = useRef(0);
+  const lastWaveRef = useRef(0);
 
   const fgRef = useRef<any>(null);
   const nodesRef = useRef(new Map<string, GNode>());
@@ -189,6 +200,63 @@ export default function Home() {
     setTimeout(() => fit(700), 30);
   }
 
+  function showPerson(id: string) {
+    setSelected(id);
+    fit(700, groupIds(id), 230);
+  }
+
+  function pushToast(text: string, actionId?: string) {
+    const id = Math.random().toString(36).slice(2);
+    setToasts((t) => [...t.slice(-2), { id, text, actionId }]);
+    setTimeout(() => setToasts((t) => t.filter((q) => q.id !== id)), 8000);
+  }
+
+  function addFloat(e: string) {
+    if (!EMOJIS.includes(e)) return;
+    const id = Math.random().toString(36).slice(2);
+    const x = 6 + Math.random() * 88;
+    setFloats((f) => [...f.slice(-40), { id, e, x }]);
+    setTimeout(() => setFloats((f) => f.filter((q) => q.id !== id)), 3300);
+  }
+
+  // names and places come from our own table, never from the broadcast payload
+  function onWave(pl: any) {
+    const all = peopleRef.current;
+    const target = all.find((p) => p.id === String(pl?.to ?? ""));
+    const sender = all.find((p) => p.id === String(pl?.from ?? ""));
+    if (!target || !sender) return;
+    waveRef.current.set(target.id, Date.now());
+    if (target.id === meIdRef.current) {
+      const shared = sender.tags.filter((t) => target.tags.includes(t));
+      pushToast(
+        `👋 ${sender.name} waved at you` +
+          (shared.length ? ` · you both like ${shared.map((t) => "#" + t).join(" ")}` : "") +
+          (sender.find_me ? ` · 📍 ${sender.find_me}` : ""),
+        sender.id
+      );
+    }
+  }
+
+  function sendEmoji(e: string) {
+    const now = Date.now();
+    if (now - lastEmojiRef.current < 1200) return;
+    lastEmojiRef.current = now;
+    channelRef.current?.send({ type: "broadcast", event: "emoji", payload: { e } });
+  }
+
+  function sendWave(to: string) {
+    if (!meId) return;
+    const now = Date.now();
+    if (now - lastWaveRef.current < 4000) {
+      pushToast("Easy there. One wave every few seconds 😅");
+      return;
+    }
+    lastWaveRef.current = now;
+    channelRef.current?.send({ type: "broadcast", event: "wave", payload: { to, from: meId } });
+    const name = peopleRef.current.find((p) => p.id === to)?.name ?? "them";
+    pushToast(`Wave sent to ${name} 👋 Now go say hi.`);
+  }
+
   // frame the graph in the empty space between the headline and the form
   function freeArea() {
     const W = window.innerWidth;
@@ -197,7 +265,8 @@ export default function Home() {
     const top = headerRef.current?.getBoundingClientRect().bottom ?? 0;
     const formRect = formRef.current?.getBoundingClientRect();
     // phones: leave room for the collapsed button only; the open form sits over the graph
-    const bottom = mobile && formRect && formRect.height < 100 ? formRect.top : H;
+    // desktop: keep clear of the emoji bar bottom-left
+    const bottom = mobile ? (formRect && formRect.height < 150 ? formRect.top : H) : H - 76;
     const right = !mobile && formRect ? formRect.left : W;
     return { W, H, top, bottom, right, sx: right / 2, sy: top + (bottom - top) / 2 };
   }
@@ -331,14 +400,25 @@ export default function Home() {
         }
       });
 
+    // one channel: database inserts + broadcast reactions and waves
     const channel = supabase
-      .channel("people-inserts")
+      .channel("room", { config: { broadcast: { self: true } } })
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "people" },
-        (payload) => addPerson(payload.new as Person, true)
+        (payload) => {
+          const p = payload.new as Person;
+          addPerson(p, true);
+          setTimeout(() => {
+            if (p.id !== meIdRef.current)
+              pushToast(`✨ ${p.name} just landed as ${funnyTitle(p.tags, p.id)}`, p.id);
+          }, 1500);
+        }
       )
+      .on("broadcast", { event: "emoji" }, ({ payload }) => addFloat(String(payload?.e ?? "")))
+      .on("broadcast", { event: "wave" }, ({ payload }) => onWave(payload))
       .subscribe((status) => setLive(status === "SUBSCRIBED"));
+    channelRef.current = channel;
 
     return () => {
       window.removeEventListener("resize", onResize);
@@ -594,6 +674,23 @@ export default function Home() {
               ctx.fillStyle = isMe ? "#3ECF8E" : "rgba(237,237,237,0.8)";
               ctx.fillText(isMe ? `${node.label} (you)` : node.label, node.x, node.y + r + 2 / scale);
             }
+
+            // someone waved at this star: a hand floats up and a yellow ring spreads
+            const waved = waveRef.current.get(node.id);
+            const wAge = waved ? Date.now() - waved : Infinity;
+            if (wAge < 3500) {
+              const t = wAge / 3500;
+              ctx.globalAlpha = 1 - t;
+              ctx.beginPath();
+              ctx.arc(node.x, node.y, r + (24 * t) / scale, 0, 2 * Math.PI);
+              ctx.strokeStyle = "rgba(250,204,21,1)";
+              ctx.lineWidth = 2 / scale;
+              ctx.stroke();
+              ctx.font = `${20 / scale}px sans-serif`;
+              ctx.textAlign = "center";
+              ctx.textBaseline = "bottom";
+              ctx.fillText("👋", node.x, node.y - r - (4 + 14 * t) / scale);
+            }
             ctx.globalAlpha = 1;
           }}
           autoPauseRedraw={false}
@@ -605,6 +702,38 @@ export default function Home() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-gradient-to-b from-[#121212] via-[#121212]/70 to-transparent sm:h-72"
       />
+
+      {/* emoji rain from everyone in the room */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        {floats.map((f) => (
+          <span key={f.id} className="float-emoji absolute bottom-0 text-4xl" style={{ left: `${f.x}%` }}>
+            {f.e}
+          </span>
+        ))}
+      </div>
+
+      <div
+        aria-live="polite"
+        className="pointer-events-none absolute left-4 right-4 top-[max(1rem,env(safe-area-inset-top))] z-10 flex flex-col gap-2 sm:left-auto sm:right-8 sm:top-8 sm:w-80"
+      >
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className="toast-in pointer-events-auto break-words rounded-lg border border-[#3ECF8E]/40 bg-[#1C1C1C]/95 p-3 text-sm shadow-lg backdrop-blur-md"
+          >
+            <p>{t.text}</p>
+            {t.actionId && (
+              <button
+                type="button"
+                onClick={() => showPerson(t.actionId!)}
+                className="mt-1 min-h-[44px] rounded text-xs font-medium text-[#3ECF8E] transition hover:text-[#5BE0A3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3ECF8E] sm:min-h-[28px]"
+              >
+                Show me on the map
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
 
       {loaded && people.length === 0 && (
         <p className="pointer-events-none absolute inset-0 flex items-center justify-center px-8 text-center text-sm text-white/50">
@@ -668,13 +797,26 @@ export default function Home() {
                 <p className="mt-0.5 text-sm">
                   “{opener(focus.shared.length ? focus.shared : focus.person.tags, roll + hue(focus.person.id))}”
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setRoll((r) => r + 1)}
-                  className="mt-1 min-h-[44px] rounded text-xs font-medium text-[#3ECF8E] transition hover:text-[#5BE0A3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3ECF8E] sm:min-h-[28px]"
-                >
-                  <span aria-hidden="true">🎲 </span>Another line
-                </button>
+                <div className="mt-1 flex flex-wrap items-center gap-x-4">
+                  <button
+                    type="button"
+                    onClick={() => setRoll((r) => r + 1)}
+                    className="min-h-[44px] rounded text-xs font-medium text-[#3ECF8E] transition hover:text-[#5BE0A3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3ECF8E] sm:min-h-[28px]"
+                  >
+                    <span aria-hidden="true">🎲 </span>Another line
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => sendWave(focus.person!.id)}
+                    disabled={!me}
+                    className="min-h-[44px] rounded text-xs font-medium text-[#FACC15] transition hover:text-[#FDE047] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3ECF8E] disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-[28px]"
+                  >
+                    <span aria-hidden="true">👋 </span>Wave at {focus.person.name.split(" ")[0]}
+                  </button>
+                </div>
+                {!me && (
+                  <p className="text-xs text-white/40">Add yourself first so they know who waved.</p>
+                )}
               </div>
             )}
             <p className="mt-2 break-words text-sm text-white/70">{focus.sub}</p>
@@ -694,6 +836,21 @@ export default function Home() {
         ref={formRef}
         className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-4 sm:bottom-8 sm:left-auto sm:right-8 sm:w-80 lg:w-96"
       >
+        {!open && (
+          <div role="group" aria-label="Send a reaction to everyone" className="mb-2 flex justify-center gap-2 sm:hidden">
+            {EMOJIS.map((e) => (
+              <button
+                key={e}
+                type="button"
+                onClick={() => sendEmoji(e)}
+                aria-label={`Send ${e} to everyone`}
+                className="flex h-11 w-11 items-center justify-center rounded-full border border-[#2E2E2E] bg-[#1C1C1C]/90 text-xl backdrop-blur-md transition hover:-translate-y-0.5 hover:border-[#3ECF8E]/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3ECF8E] active:scale-90"
+              >
+                {e}
+              </button>
+            ))}
+          </div>
+        )}
         {!open && (
           <button
             type="button"
@@ -844,6 +1001,25 @@ export default function Home() {
             </p>
           )}
         </form>
+      </div>
+
+      <div
+        role="group"
+        aria-label="Send a reaction to everyone"
+        className="absolute bottom-8 left-8 hidden items-center gap-2 sm:flex"
+      >
+        {EMOJIS.map((e) => (
+          <button
+            key={e}
+            type="button"
+            onClick={() => sendEmoji(e)}
+            aria-label={`Send ${e} to everyone`}
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-[#2E2E2E] bg-[#1C1C1C]/90 text-xl backdrop-blur-md transition hover:-translate-y-0.5 hover:border-[#3ECF8E]/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3ECF8E] active:scale-90"
+          >
+            {e}
+          </button>
+        ))}
+        <span className="ml-1 text-xs text-white/40">React. Everyone sees it.</span>
       </div>
     </main>
   );
