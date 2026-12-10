@@ -68,6 +68,9 @@ export default function Home() {
   const [selected, setSelected] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const tagsRef = useRef<HTMLInputElement>(null);
+  // latest people for timers and callbacks that outlive a render
+  const peopleRef = useRef<Person[]>([]);
+  peopleRef.current = people;
 
   const fgRef = useRef<any>(null);
   const nodesRef = useRef(new Map<string, GNode>());
@@ -174,16 +177,17 @@ export default function Home() {
   }
 
   function groupIds(id: string) {
+    const all = peopleRef.current;
     const ids = new Set<string>([id]);
     if (id.startsWith("tag:")) {
       const tag = id.slice(4);
-      for (const p of people) if (p.tags.includes(tag)) ids.add(p.id);
+      for (const p of all) if (p.tags.includes(tag)) ids.add(p.id);
       return ids;
     }
-    const p = people.find((q) => q.id === id);
+    const p = all.find((q) => q.id === id);
     if (!p) return ids;
     for (const t of p.tags) ids.add("tag:" + t);
-    for (const q of people) if (q.tags.some((t) => p.tags.includes(t))) ids.add(q.id);
+    for (const q of all) if (q.tags.some((t) => p.tags.includes(t))) ids.add(q.id);
     return ids;
   }
 
@@ -400,10 +404,8 @@ export default function Home() {
     setOpen(false);
     setName("");
     setTagText("");
-    setTimeout(() => {
-      const n = nodesRef.current.get(p.id);
-      if (n && n.x != null && n.y != null) moveTo(n.x, n.y, 2.2, 1000);
-    }, 1800);
+    // let the new star fly in, then frame you and everyone you match
+    setTimeout(() => fit(1000, groupIds(p.id)), 2600);
   }
 
   const me = people.find((p) => p.id === meId);
