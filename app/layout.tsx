@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -16,6 +16,16 @@ export const metadata: Metadata = {
   title: "Constellation · Who's building what at Builder Day",
   description:
     "Add your name and three tags. See everyone in the room as a live constellation, connected by what they build.",
+  openGraph: {
+    title: "Constellation · Who's building what at Builder Day",
+    description:
+      "Add your name and three tags. See everyone in the room as a live constellation, connected by what they build.",
+    type: "website",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#121212",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

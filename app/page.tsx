@@ -36,6 +36,24 @@ function hue(s: string) {
   return h;
 }
 
+// Supabase green first, then warm and cool accents. No violet.
+const PALETTE = [
+  "62,207,142",
+  "56,189,248",
+  "245,166,35",
+  "248,113,113",
+  "45,212,191",
+  "250,204,21",
+  "251,146,60",
+  "163,230,53",
+  "96,165,250",
+  "244,114,182",
+];
+
+function tagColor(s: string, a = 1) {
+  return `rgba(${PALETTE[hue(s) % PALETTE.length]},${a})`;
+}
+
 export default function Home() {
   const [people, setPeople] = useState<Person[]>([]);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -336,7 +354,7 @@ export default function Home() {
           linkColor={(l: any) =>
             focus && !focus.tags.has(l.tag)
               ? "rgba(255,255,255,0.03)"
-              : `hsla(${hue(l.tag)}, 80%, 70%, ${focus ? 0.65 : 0.22})`
+              : tagColor(l.tag, focus ? 0.7 : 0.25)
           }
           linkWidth={(l: any) => (focus && focus.tags.has(l.tag) ? 1.6 : 1)}
           onNodeClick={(node: any) => {
@@ -377,7 +395,7 @@ export default function Home() {
               ctx.font = `600 ${fs}px sans-serif`;
               ctx.textAlign = "center";
               ctx.textBaseline = "middle";
-              ctx.fillStyle = `hsla(${hue(node.label)}, 85%, 72%, ${c > 1 ? 0.95 : 0.5})`;
+              ctx.fillStyle = tagColor(node.label, c > 1 ? 0.95 : 0.5);
               ctx.fillText("#" + node.label, node.x, node.y);
               ctx.globalAlpha = 1;
               return;
@@ -391,19 +409,19 @@ export default function Home() {
               const t = age / 4000;
               ctx.beginPath();
               ctx.arc(node.x, node.y, r + (30 * t) / scale, 0, 2 * Math.PI);
-              ctx.strokeStyle = `rgba(255,220,120,${1 - t})`;
+              ctx.strokeStyle = `rgba(62,207,142,${1 - t})`;
               ctx.lineWidth = 2 / scale;
               ctx.stroke();
             }
 
             ctx.beginPath();
             ctx.arc(node.x, node.y, r * 2.4, 0, 2 * Math.PI);
-            ctx.fillStyle = isMe ? "rgba(255,210,90,0.25)" : "rgba(170,200,255,0.12)";
+            ctx.fillStyle = isMe ? "rgba(62,207,142,0.3)" : "rgba(237,237,237,0.1)";
             ctx.fill();
 
             ctx.beginPath();
             ctx.arc(node.x, node.y, r, 0, 2 * Math.PI);
-            ctx.fillStyle = isMe ? "#ffd25a" : "#f4f7ff";
+            ctx.fillStyle = isMe ? "#3ECF8E" : "#EDEDED";
             ctx.fill();
 
             if (isMe || scale >= 1.2 || age < 4000 || (focus && focus.ids.has(node.id))) {
@@ -411,7 +429,7 @@ export default function Home() {
               ctx.font = `${isMe ? 700 : 400} ${fs}px sans-serif`;
               ctx.textAlign = "center";
               ctx.textBaseline = "top";
-              ctx.fillStyle = isMe ? "#ffd25a" : "rgba(255,255,255,0.8)";
+              ctx.fillStyle = isMe ? "#3ECF8E" : "rgba(237,237,237,0.8)";
               ctx.fillText(isMe ? `${node.label} (you)` : node.label, node.x, node.y + r + 2 / scale);
             }
             ctx.globalAlpha = 1;
@@ -420,8 +438,11 @@ export default function Home() {
         />
       )}
 
-      <div ref={headerRef} className="pointer-events-none absolute left-0 top-0 max-w-2xl p-5 sm:p-8">
-        <p className="text-xs uppercase tracking-[0.2em] text-white/50">
+      <div
+        ref={headerRef}
+        className="enter pointer-events-none absolute left-0 top-0 max-w-2xl p-5 sm:p-8"
+      >
+        <p className="text-xs font-medium uppercase tracking-[0.2em] text-[#3ECF8E]">
           Supabase Builder Day · Peshawar
         </p>
         <h1 className="mt-2 text-3xl font-semibold leading-tight tracking-tight sm:text-5xl">
@@ -429,13 +450,13 @@ export default function Home() {
         </h1>
         <p className="mt-3 flex items-center gap-2 text-sm text-white/60">
           <span
-            className={`inline-block h-2 w-2 rounded-full ${live ? "bg-emerald-400 animate-pulse" : "bg-white/30"}`}
+            className={`inline-block h-2 w-2 rounded-full ${live ? "bg-[#3ECF8E] animate-pulse motion-reduce:animate-none" : "bg-white/30"}`}
           />
           {people.length} people · {sharedCount} shared interests · {live ? "live" : "connecting"}
           {people.length > 0 && " · tap a star"}
         </p>
         {focus && (
-          <div className="pointer-events-auto mt-4 max-w-sm rounded-xl border border-white/10 bg-black/50 p-3 backdrop-blur-md">
+          <div className="pointer-events-auto mt-4 max-w-sm rounded-lg border border-[#2E2E2E] bg-[#1C1C1C]/90 p-3 backdrop-blur-md">
             <p className="font-semibold">{focus.title}</p>
             <p className="mt-1 text-sm text-white/70">{focus.sub}</p>
           </div>
@@ -450,48 +471,56 @@ export default function Home() {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="w-full rounded-2xl bg-white py-3 text-sm font-semibold text-black shadow-lg sm:hidden"
+          className="min-h-[48px] w-full rounded-lg bg-[#3ECF8E] text-sm font-semibold text-[#0b1a12] shadow-lg transition hover:bg-[#5BE0A3] active:scale-[0.98] sm:hidden"
         >
           {me
-            ? `You're the gold star · ${myMatches} ${myMatches === 1 ? "match" : "matches"}`
+            ? `You're the green star · ${myMatches} ${myMatches === 1 ? "match" : "matches"}`
             : "Add yourself to the constellation"}
         </button>
       )}
       <form
         onSubmit={onSubmit}
-        className={`${open ? "block" : "hidden"} relative rounded-2xl border border-white/10 bg-black/50 p-4 backdrop-blur-md sm:block`}
+        className={`${open ? "block" : "hidden"} relative rounded-xl border border-[#2E2E2E] bg-[#1C1C1C]/90 p-4 backdrop-blur-md sm:block`}
       >
         <button
           type="button"
           onClick={() => setOpen(false)}
           aria-label="Close"
-          className="absolute right-3 top-2 text-lg text-white/50 sm:hidden"
+          className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center text-xl text-white/60 hover:text-white sm:hidden"
         >
           ×
         </button>
         {me ? (
-          <p className="mb-3 text-sm text-amber-200">
-            You&apos;re the gold star. {myMatches} {myMatches === 1 ? "person shares" : "people share"} a tag
+          <p className="mb-3 pr-8 text-sm text-[#3ECF8E] sm:pr-0">
+            You&apos;re the green star. {myMatches} {myMatches === 1 ? "person shares" : "people share"} a tag
             with you. Go find them.
           </p>
         ) : (
-          <p className="mb-3 text-sm text-white/70">
+          <p className="mb-3 pr-8 text-sm text-white/70 sm:pr-0">
             Add your name and up to three things you build or care about. You&apos;ll light up next to
             everyone who shares them.
           </p>
         )}
+        <label htmlFor="name" className="mb-1 block text-xs font-medium text-white/60">
+          Name
+        </label>
         <input
+          id="name"
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Your name"
           maxLength={40}
-          className="mb-2 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/40 focus:border-white/30"
+          className="mb-3 min-h-[44px] w-full rounded-lg border border-[#2E2E2E] bg-[#121212] px-3 text-base outline-none transition placeholder:text-white/35 focus:border-[#3ECF8E] focus:ring-1 focus:ring-[#3ECF8E] sm:text-sm"
         />
+        <label htmlFor="tags" className="mb-1 block text-xs font-medium text-white/60">
+          Up to 3 tags, comma separated
+        </label>
         <input
+          id="tags"
           value={tagText}
           onChange={(e) => setTagText(e.target.value)}
           placeholder="ai, flutter, climate"
-          className="mb-2 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/40 focus:border-white/30"
+          className="mb-3 min-h-[44px] w-full rounded-lg border border-[#2E2E2E] bg-[#121212] px-3 text-base outline-none transition placeholder:text-white/35 focus:border-[#3ECF8E] focus:ring-1 focus:ring-[#3ECF8E] sm:text-sm"
         />
         {popular.length > 0 && (
           <div className="mb-3 flex flex-wrap gap-1.5">
@@ -500,8 +529,8 @@ export default function Home() {
                 type="button"
                 key={t}
                 onClick={() => addChip(t)}
-                className="rounded-full border border-white/10 px-2 py-0.5 text-xs text-white/70 hover:border-white/30 hover:text-white"
-                style={{ color: `hsl(${hue(t)}, 85%, 75%)` }}
+                className="min-h-[44px] rounded-full border border-[#2E2E2E] bg-[#121212] px-3 text-xs transition hover:-translate-y-px hover:border-[#3ECF8E]/60 active:translate-y-0 sm:min-h-[30px]"
+                style={{ color: tagColor(t) }}
               >
                 #{t}
               </button>
@@ -511,7 +540,7 @@ export default function Home() {
         <button
           type="submit"
           disabled={busy}
-          className="w-full rounded-lg bg-white py-2 text-sm font-semibold text-black transition hover:bg-white/90 disabled:opacity-50"
+          className="min-h-[44px] w-full rounded-lg bg-[#3ECF8E] text-sm font-semibold text-[#0b1a12] transition hover:bg-[#5BE0A3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3ECF8E] active:scale-[0.98] disabled:opacity-50"
         >
           {busy ? "Adding…" : me ? "Add someone else" : "Add me to the constellation"}
         </button>
