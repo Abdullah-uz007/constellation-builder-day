@@ -148,6 +148,7 @@ export default function Home() {
   const [tagText, setTagText] = useState("");
   const [findMe, setFindMe] = useState("");
   const [roll, setRoll] = useState(0);
+  const [hasKey, setHasKey] = useState(false);
   const [floats, setFloats] = useState<{ id: string; e: string; x: number }[]>([]);
   const [toasts, setToasts] = useState<{ id: string; text: string; actionId?: string }[]>([]);
   const [busy, setBusy] = useState(false);
@@ -380,6 +381,7 @@ export default function Home() {
     window.addEventListener("resize", onResize);
     try {
       setMeId(localStorage.getItem("constellation-me"));
+      setHasKey(!!localStorage.getItem("constellation-key"));
     } catch {}
 
     supabase
@@ -415,6 +417,10 @@ export default function Home() {
           }, 1500);
         }
       )
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "people" }, (payload) => {
+        const id = (payload.old as { id?: string })?.id;
+        if (id) setPeople((prev) => prev.filter((q) => q.id !== id));
+      })
       .on("broadcast", { event: "emoji" }, ({ payload }) => addFloat(String(payload?.e ?? "")))
       .on("broadcast", { event: "wave" }, ({ payload }) => onWave(payload))
       .subscribe((status) => setLive(status === "SUBSCRIBED"));
@@ -554,11 +560,14 @@ export default function Home() {
       return;
     }
     setBusy(true);
-    const { data, error } = await supabase
-      .from("people")
-      .insert({ name: n, tags, find_me: findMe.trim().slice(0, 60) || null })
-      .select()
-      .single();
+    // a secret only this device knows; it is what lets you delete yourself and swipe later
+    const key = crypto.randomUUID() + crypto.randomUUID();
+    const { data, error } = await supabase.rpc("add_person", {
+      p_name: n,
+      p_tags: tags,
+      p_find_me: findMe.trim().slice(0, 60),
+      p_key: key,
+    });
     setBusy(false);
     if (error) {
       setError(`Couldn’t add you: ${error.message}. Check your connection and try again.`);
@@ -568,8 +577,10 @@ export default function Home() {
     const p = data as Person;
     try {
       localStorage.setItem("constellation-me", p.id);
+      localStorage.setItem("constellation-key", key);
     } catch {}
     setMeId(p.id);
+    setHasKey(true);
     addPerson(p, true);
     setSelected(p.id);
     setOpen(false);
@@ -578,6 +589,31 @@ export default function Home() {
     setFindMe("");
     // let the new star fly in, then frame you and everyone you match
     setTimeout(() => fit(1000, groupIds(p.id), 200), 2600);
+  }
+
+  async function removeMe() {
+    if (!meId) return;
+    if (!window.confirm("Remove yourself from the constellation? This can’t be undone.")) return;
+    let key = "";
+    try {
+      key = localStorage.getItem("constellation-key") || "";
+    } catch {}
+    const { data, error } = await supabase.rpc("delete_person", { p_id: meId, p_key: key });
+    if (error || !data) {
+      pushToast("Couldn’t remove you. Only the phone that added you can do that.");
+      return;
+    }
+    const gone = meId;
+    setPeople((prev) => prev.filter((q) => q.id !== gone));
+    setSelected(null);
+    setMeId(null);
+    setHasKey(false);
+    try {
+      localStorage.removeItem("constellation-me");
+      localStorage.removeItem("constellation-key");
+    } catch {}
+    pushToast("You’re off the map. Come back any time.");
+    setTimeout(() => fit(800), 300);
   }
 
   const me = people.find((p) => p.id === meId);
@@ -879,6 +915,23 @@ export default function Home() {
             <p className="mb-3 pr-8 text-sm text-[#3ECF8E] sm:pr-0">
               You’re the green star, a.k.a. <em>{funnyTitle(me.tags, me.id)}</em>. {myMatches}{" "}
               {myMatches === 1 ? "person shares" : "people share"} a tag with you. Tap a star for an icebreaker.
+              <span className="mt-2 flex flex-wrap items-center gap-x-4">
+                <a
+                  href="/match"
+                  className="inline-flex min-h-[44px] items-center font-semibold text-[#FACC15] underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3ECF8E] sm:min-h-[28px]"
+                >
+                  🤝 Swipe for teammates →
+                </a>
+                {hasKey && (
+                  <button
+                    type="button"
+                    onClick={removeMe}
+                    className="inline-flex min-h-[44px] items-center text-xs text-white/50 underline-offset-4 hover:text-[#F87171] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3ECF8E] sm:min-h-[28px]"
+                  >
+                    Remove me
+                  </button>
+                )}
+              </span>
             </p>
           ) : (
             <p className="mb-3 pr-8 text-sm text-white/70 sm:pr-0">
