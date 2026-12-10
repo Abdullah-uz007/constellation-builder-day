@@ -54,11 +54,97 @@ function tagColor(s: string, a = 1) {
   return `rgba(${PALETTE[hue(s) % PALETTE.length]},${a})`;
 }
 
+// ---- funny titles: "The <adjective from tag 1> <noun from tag 2>"
+const ROLE: Record<string, [string, string]> = {
+  ai: ["Prompt-Whispering", "Oracle"],
+  ml: ["Gradient-Descending", "Wizard"],
+  dl: ["Deeply Layered", "Neural Netter"],
+  python: ["Indentation-Obsessed", "Pythonista"],
+  flutter: ["Cross-Platform", "Hummingbird"],
+  nextjs: ["Server-Rendered", "Shipper"],
+  react: ["Re-rendering", "Hook Master"],
+  supabase: ["Row-Level-Secure", "Postgres Pilot"],
+  design: ["Pixel-Perfect", "Whisperer"],
+  ux: ["Empathetic", "Button Mover"],
+  fintech: ["Money-Moving", "Ledger Lord"],
+  edtech: ["Lesson-Planning", "Professor"],
+  healthtech: ["Bedside", "Bug Doctor"],
+  gamedev: ["Frame-Dropping", "Boss Fighter"],
+  unity: ["C#-Wielding", "Engine Tamer"],
+  web3: ["Gas-Fee-Paying", "Degen"],
+  startups: ["Pivot-Ready", "Founder"],
+  agritech: ["Crop-Optimising", "Farmer 2.0"],
+  climate: ["Planet-Saving", "Carbon Counter"],
+  data: ["Spreadsheet-Slaying", "Data Monk"],
+  backend: ["Never-Sleeping", "API Butler"],
+  frontend: ["CSS-Centering", "Div Wrangler"],
+  mobile: ["Thumb-Friendly", "App Smith"],
+  security: ["Paranoid", "Gatekeeper"],
+  devops: ["Pipeline-Fixing", "Firefighter"],
+  rust: ["Borrow-Checked", "Crustacean"],
+  javascript: ["Undefined-Fearing", "Scripter"],
+};
+const ADJ = ["Caffeinated", "Mysterious", "Sleep-Deprived", "Unstoppable", "Legendary", "Chaotic Good"];
+const NOUN = ["Builder", "Tinkerer", "Hacker", "Maker", "Wizard"];
+
+function pick<T>(arr: T[], key: string) {
+  return arr[hue(key) % arr.length];
+}
+
+function cap(s: string) {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function funnyTitle(tags: string[], id: string) {
+  const a = tags[0] || "mystery";
+  const b = tags[1] || a;
+  const adj = ROLE[a]?.[0] ?? pick(ADJ, id + a);
+  const noun = ROLE[b]?.[1] ?? `${cap(b)} ${pick(NOUN, id + b)}`;
+  return `The ${adj} ${noun}`;
+}
+
+// ---- icebreakers, picked from a tag you share (or theirs)
+const OPENERS: Record<string, string[]> = {
+  ai: ["Which model are you secretly paying for?", "Has your agent taken your job yet?"],
+  ml: ["How many GPUs did you sacrifice this week?", "Is it overfitting, or is it just you?"],
+  dl: ["How deep is too deep?"],
+  python: ["Tabs or spaces? Choose your fighter.", "What’s your most cursed one-liner?"],
+  flutter: ["One codebase, really? Be honest.", "Hot reload saved your life today?"],
+  nextjs: ["App router or pages router? Careful now.", "How many times did you clear .next today?"],
+  react: ["How many useEffects is too many?", "Have you ever truly understood a re-render?"],
+  supabase: ["What’s your RLS horror story?", "Did Realtime fire first try for you too?"],
+  design: ["What font are you judging me in right now?", "Figma or chaos?"],
+  ux: ["What’s the worst button you’ve ever pressed?", "Rate this event’s signage out of 10."],
+  fintech: ["Can you explain my bank fees to me?", "Cash or card, as a builder?"],
+  edtech: ["What did school never teach you?", "Best teacher you ever had?"],
+  healthtech: ["Should I worry about my screen time?", "What would you fix first in a hospital?"],
+  gamedev: ["Unity or Unreal? Choose carefully.", "What game ruined your sleep schedule?"],
+  unity: ["How many prefabs deep are you right now?"],
+  web3: ["Is it still early?", "Explain gas fees like I’m five."],
+  startups: ["How many pivots so far today?", "What’s your one-line pitch, no buzzwords?"],
+  agritech: ["Can AI tell me why my plants keep dying?"],
+  climate: ["What’s the one thing you’d fix first?"],
+};
+const GENERIC = [
+  "What are you building today?",
+  "What broke first this morning?",
+  "If your project was a snack, what would it be?",
+  "What would you build with one more hour?",
+];
+
+function opener(tags: string[], seed: number) {
+  const pool = tags.flatMap((t) => OPENERS[t] ?? []);
+  const all = pool.length ? pool : GENERIC;
+  return all[Math.abs(seed) % all.length];
+}
+
 export default function Home() {
   const [people, setPeople] = useState<Person[]>([]);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [name, setName] = useState("");
   const [tagText, setTagText] = useState("");
+  const [findMe, setFindMe] = useState("");
+  const [roll, setRoll] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [errField, setErrField] = useState<"name" | "tags" | "form" | null>(null);
@@ -147,7 +233,7 @@ export default function Home() {
   }
 
   // fit the whole graph, or only the given node ids (leaving room for the info card)
-  function fit(ms = 700, ids?: Set<string>) {
+  function fit(ms = 700, ids?: Set<string>, cardSpace = 120) {
     const fg = fgRef.current;
     if (!fg || nodesRef.current.size === 0) return;
     let bb = fg.getGraphBbox();
@@ -165,7 +251,7 @@ export default function Home() {
     }
     if (!bb) return;
     const a = freeArea();
-    const top = ids ? a.top + 120 : a.top;
+    const top = ids ? a.top + cardSpace : a.top;
     const pad = 40;
     const gw = Math.max(bb.x[1] - bb.x[0], 1);
     const gh = Math.max(bb.y[1] - bb.y[0], 1);
@@ -324,6 +410,8 @@ export default function Home() {
         tags: new Set([tag]),
         title: "#" + tag,
         sub: `${names.length} ${names.length === 1 ? "person" : "people"}: ${list(names)}`,
+        person: null as Person | null,
+        shared: [] as string[],
       };
     }
     const p = people.find((q) => q.id === selected);
@@ -337,13 +425,16 @@ export default function Home() {
         matches.push(q.name);
       }
     const tagLine = p.tags.map((t) => "#" + t).join(" ");
+    const myTags = people.find((q) => q.id === meId)?.tags ?? [];
     return {
       ids,
       tags,
       title: p.name,
       sub: matches.length ? `${tagLine} · connected to ${list(matches)}` : `${tagLine} · no matches yet`,
+      person: p as Person | null,
+      shared: p.id === meId ? [] : p.tags.filter((t) => myTags.includes(t)),
     };
-  }, [selected, people]);
+  }, [selected, people, meId]);
 
   function addChip(t: string) {
     const cur = tagText
@@ -385,7 +476,7 @@ export default function Home() {
     setBusy(true);
     const { data, error } = await supabase
       .from("people")
-      .insert({ name: n, tags })
+      .insert({ name: n, tags, find_me: findMe.trim().slice(0, 60) || null })
       .select()
       .single();
     setBusy(false);
@@ -404,8 +495,9 @@ export default function Home() {
     setOpen(false);
     setName("");
     setTagText("");
+    setFindMe("");
     // let the new star fly in, then frame you and everyone you match
-    setTimeout(() => fit(1000, groupIds(p.id)), 2600);
+    setTimeout(() => fit(1000, groupIds(p.id), 200), 2600);
   }
 
   const me = people.find((p) => p.id === meId);
@@ -436,7 +528,7 @@ export default function Home() {
               clearSelection();
             } else {
               setSelected(node.id);
-              fit(700, groupIds(node.id));
+              fit(700, groupIds(node.id), node.kind === "tag" ? 110 : 230);
             }
           }}
           onBackgroundClick={() => {
@@ -550,8 +642,42 @@ export default function Home() {
             aria-live="polite"
             className="pointer-events-auto relative mt-4 max-w-sm rounded-lg border border-[#2E2E2E] bg-[#1C1C1C]/90 p-3 pr-11 backdrop-blur-md"
           >
-            <p className="break-words font-semibold">{focus.title}</p>
-            <p className="mt-1 break-words text-sm text-white/70">{focus.sub}</p>
+            <p className="break-words font-semibold">
+              {focus.title}
+              {focus.person?.id === meId && <span className="font-normal text-white/50"> (you)</span>}
+            </p>
+            {focus.person && (
+              <p className="mt-0.5 text-sm italic text-[#3ECF8E]">
+                {funnyTitle(focus.person.tags, focus.person.id)}
+              </p>
+            )}
+            {focus.person?.find_me && (
+              <p className="mt-2 break-words text-sm text-white/90">
+                <span aria-hidden="true">📍 </span>
+                <span className="sr-only">Find them at: </span>
+                {focus.person.find_me}
+              </p>
+            )}
+            {focus.person && focus.person.id !== meId && (
+              <div className="mt-2 rounded-md border border-[#2E2E2E] bg-[#121212] p-2">
+                <p className="text-xs text-white/50">
+                  {focus.shared.length
+                    ? `You both like ${focus.shared.map((t) => "#" + t).join(" ")}. Walk over and say:`
+                    : "Walk over and say:"}
+                </p>
+                <p className="mt-0.5 text-sm">
+                  “{opener(focus.shared.length ? focus.shared : focus.person.tags, roll + hue(focus.person.id))}”
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setRoll((r) => r + 1)}
+                  className="mt-1 min-h-[44px] rounded text-xs font-medium text-[#3ECF8E] transition hover:text-[#5BE0A3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3ECF8E] sm:min-h-[28px]"
+                >
+                  <span aria-hidden="true">🎲 </span>Another line
+                </button>
+              </div>
+            )}
+            <p className="mt-2 break-words text-sm text-white/70">{focus.sub}</p>
             <button
               type="button"
               onClick={clearSelection}
@@ -594,8 +720,8 @@ export default function Home() {
           </button>
           {me ? (
             <p className="mb-3 pr-8 text-sm text-[#3ECF8E] sm:pr-0">
-              You’re the green star. {myMatches} {myMatches === 1 ? "person shares" : "people share"} a tag
-              with you. Go find them.
+              You’re the green star, a.k.a. <em>{funnyTitle(me.tags, me.id)}</em>. {myMatches}{" "}
+              {myMatches === 1 ? "person shares" : "people share"} a tag with you. Tap a star for an icebreaker.
             </p>
           ) : (
             <p className="mb-3 pr-8 text-sm text-white/70 sm:pr-0">
@@ -686,6 +812,19 @@ export default function Home() {
               </div>
             </div>
           )}
+          <label htmlFor="findme" className="mb-1 block text-xs font-medium text-white/60">
+            Where to find you <span className="font-normal text-white/40">(optional, shown to everyone)</span>
+          </label>
+          <input
+            id="findme"
+            name="findme"
+            autoComplete="off"
+            value={findMe}
+            onChange={(e) => setFindMe(e.target.value)}
+            placeholder="Table 4, green hoodie…"
+            maxLength={60}
+            className="mb-3 min-h-[44px] w-full rounded-lg border border-[#2E2E2E] bg-[#121212] px-3 text-base outline-none transition placeholder:text-white/35 focus:border-[#3ECF8E] focus:ring-1 focus:ring-[#3ECF8E] sm:text-sm"
+          />
           <button
             type="submit"
             disabled={busy}

@@ -9,5 +9,6 @@ export type Person = {
   id: string;
   name: string;
   tags: string[];
+  find_me?: string | null;
   created_at: string;
 };
