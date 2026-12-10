@@ -61,11 +61,7 @@ export default function Home() {
   }, [open]);
 
   // frame the graph in the empty space between the headline and the form
-  function fit(ms = 700) {
-    const fg = fgRef.current;
-    if (!fg || nodesRef.current.size === 0) return;
-    const bb = fg.getGraphBbox();
-    if (!bb) return;
+  function freeArea() {
     const W = window.innerWidth;
     const H = window.innerHeight;
     const mobile = W < 640;
@@ -73,16 +69,29 @@ export default function Home() {
     const formRect = formRef.current?.getBoundingClientRect();
     const bottom = mobile && formRect ? formRect.top : H;
     const right = !mobile && formRect ? formRect.left : W;
+    return { W, H, top, bottom, right, sx: right / 2, sy: top + (bottom - top) / 2 };
+  }
+
+  // put graph point (x, y) in the middle of the free area at zoom z
+  function moveTo(x: number, y: number, z: number, ms: number) {
+    const fg = fgRef.current;
+    if (!fg) return;
+    const a = freeArea();
+    fg.zoom(z, ms);
+    fg.centerAt(x + (a.W / 2 - a.sx) / z, y + (a.H / 2 - a.sy) / z, ms);
+  }
+
+  function fit(ms = 700) {
+    const fg = fgRef.current;
+    if (!fg || nodesRef.current.size === 0) return;
+    const bb = fg.getGraphBbox();
+    if (!bb) return;
+    const a = freeArea();
     const pad = 40;
     const gw = Math.max(bb.x[1] - bb.x[0], 1);
     const gh = Math.max(bb.y[1] - bb.y[0], 1);
-    const z = Math.max(0.2, Math.min((right - 2 * pad) / gw, (bottom - top - 2 * pad) / gh, 4));
-    const cx = (bb.x[0] + bb.x[1]) / 2;
-    const cy = (bb.y[0] + bb.y[1]) / 2;
-    const sx = right / 2;
-    const sy = top + (bottom - top) / 2;
-    fg.zoom(z, ms);
-    fg.centerAt(cx + (W / 2 - sx) / z, cy + (H / 2 - sy) / z, ms);
+    const z = Math.max(0.2, Math.min((a.right - 2 * pad) / gw, (a.bottom - a.top - 2 * pad) / gh, 4));
+    moveTo((bb.x[0] + bb.x[1]) / 2, (bb.y[0] + bb.y[1]) / 2, z, ms);
   }
 
   useEffect(() => {
@@ -271,10 +280,7 @@ export default function Home() {
     setTagText("");
     setTimeout(() => {
       const n = nodesRef.current.get(p.id);
-      if (n && n.x != null && fgRef.current) {
-        fgRef.current.centerAt(n.x, n.y, 1000);
-        fgRef.current.zoom(2.2, 1000);
-      }
+      if (n && n.x != null && n.y != null) moveTo(n.x, n.y, 2.2, 1000);
     }, 1800);
   }
 
@@ -302,17 +308,33 @@ export default function Home() {
           }
           linkWidth={(l: any) => (focus && focus.tags.has(l.tag) ? 1.6 : 1)}
           onNodeClick={(node: any) => {
-            setSelected((s) => (s === node.id ? null : node.id));
-            fgRef.current?.centerAt(node.x, node.y, 800);
+            if (selected === node.id) {
+              setSelected(null);
+              fit(700);
+            } else {
+              setSelected(node.id);
+              moveTo(node.x, node.y, Math.max(fgRef.current?.zoom() ?? 1, 1.6), 700);
+            }
           }}
-          onBackgroundClick={() => setSelected(null)}
+          onBackgroundClick={() => {
+            if (selected) {
+              setSelected(null);
+              fit(700);
+            }
+          }}
           onEngineStop={() => {
             if (!selected) fit(800);
           }}
-          nodePointerAreaPaint={(node: any, color: string, ctx: CanvasRenderingContext2D) => {
+          nodePointerAreaPaint={(node: any, color: string, ctx: CanvasRenderingContext2D, scale: number) => {
             ctx.fillStyle = color;
+            if (node.kind === "tag") {
+              const fs = Math.min(10 + (node.count || 1) * 1.5, 22) / scale;
+              const w = (node.label.length + 1) * fs * 0.62;
+              ctx.fillRect(node.x - w / 2 - 3 / scale, node.y - fs * 0.7, w + 6 / scale, fs * 1.4);
+              return;
+            }
             ctx.beginPath();
-            ctx.arc(node.x, node.y, 8, 0, 2 * Math.PI);
+            ctx.arc(node.x, node.y, 10 / scale, 0, 2 * Math.PI);
             ctx.fill();
           }}
           nodeCanvasObject={(node: any, ctx: CanvasRenderingContext2D, scale: number) => {
