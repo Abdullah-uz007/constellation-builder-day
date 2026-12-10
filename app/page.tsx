@@ -45,6 +45,7 @@ export default function Home() {
   const [error, setError] = useState("");
   const [meId, setMeId] = useState<string | null>(null);
   const [live, setLive] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
 
   const fgRef = useRef<any>(null);
   const nodesRef = useRef(new Map<string, GNode>());
@@ -146,6 +147,45 @@ export default function Home() {
     [tagCounts]
   );
 
+  const focus = useMemo(() => {
+    if (!selected) return null;
+    const list = (names: string[]) =>
+      names.slice(0, 12).join(", ") + (names.length > 12 ? ` +${names.length - 12} more` : "");
+    if (selected.startsWith("tag:")) {
+      const tag = selected.slice(4);
+      const ids = new Set<string>([selected]);
+      const names: string[] = [];
+      for (const p of people)
+        if (p.tags.includes(tag)) {
+          ids.add(p.id);
+          names.push(p.name);
+        }
+      return {
+        ids,
+        tags: new Set([tag]),
+        title: "#" + tag,
+        sub: `${names.length} ${names.length === 1 ? "person" : "people"}: ${list(names)}`,
+      };
+    }
+    const p = people.find((q) => q.id === selected);
+    if (!p) return null;
+    const tags = new Set(p.tags);
+    const ids = new Set<string>([p.id, ...p.tags.map((t) => "tag:" + t)]);
+    const matches: string[] = [];
+    for (const q of people)
+      if (q.id !== p.id && q.tags.some((t) => tags.has(t))) {
+        ids.add(q.id);
+        matches.push(q.name);
+      }
+    const tagLine = p.tags.map((t) => "#" + t).join(" ");
+    return {
+      ids,
+      tags,
+      title: p.name,
+      sub: matches.length ? `${tagLine} · connected to ${list(matches)}` : `${tagLine} · no matches yet`,
+    };
+  }, [selected, people]);
+
   function addChip(t: string) {
     const cur = tagText
       .split(",")
@@ -176,8 +216,16 @@ export default function Home() {
     } catch {}
     setMeId(p.id);
     addPerson(p, true);
+    setSelected(p.id);
     setName("");
     setTagText("");
+    setTimeout(() => {
+      const n = nodesRef.current.get(p.id);
+      if (n && n.x != null && fgRef.current) {
+        fgRef.current.centerAt(n.x, n.y, 1000);
+        fgRef.current.zoom(2.2, 1000);
+      }
+    }, 1800);
   }
 
   const me = people.find((p) => p.id === meId);
@@ -196,8 +244,17 @@ export default function Home() {
           backgroundColor="rgba(0,0,0,0)"
           nodeId="id"
           cooldownTime={20000}
-          linkColor={(l: any) => `hsla(${hue(l.tag)}, 80%, 70%, 0.22)`}
-          linkWidth={1}
+          linkColor={(l: any) =>
+            focus && !focus.tags.has(l.tag)
+              ? "rgba(255,255,255,0.03)"
+              : `hsla(${hue(l.tag)}, 80%, 70%, ${focus ? 0.65 : 0.22})`
+          }
+          linkWidth={(l: any) => (focus && focus.tags.has(l.tag) ? 1.6 : 1)}
+          onNodeClick={(node: any) => {
+            setSelected((s) => (s === node.id ? null : node.id));
+            fgRef.current?.centerAt(node.x, node.y, 800);
+          }}
+          onBackgroundClick={() => setSelected(null)}
           onEngineStop={() => {
             if (!fittedRef.current && fgRef.current) {
               fittedRef.current = true;
@@ -211,6 +268,7 @@ export default function Home() {
             ctx.fill();
           }}
           nodeCanvasObject={(node: any, ctx: CanvasRenderingContext2D, scale: number) => {
+            ctx.globalAlpha = focus && !focus.ids.has(node.id) ? 0.12 : 1;
             if (node.kind === "tag") {
               const c = node.count || 1;
               const fs = Math.min(10 + c * 1.5, 22) / scale;
@@ -219,6 +277,7 @@ export default function Home() {
               ctx.textBaseline = "middle";
               ctx.fillStyle = `hsla(${hue(node.label)}, 85%, 72%, ${c > 1 ? 0.95 : 0.5})`;
               ctx.fillText("#" + node.label, node.x, node.y);
+              ctx.globalAlpha = 1;
               return;
             }
             const isMe = node.id === meId;
@@ -251,6 +310,7 @@ export default function Home() {
             ctx.textBaseline = "top";
             ctx.fillStyle = isMe ? "#ffd25a" : "rgba(255,255,255,0.8)";
             ctx.fillText(isMe ? `${node.label} (you)` : node.label, node.x, node.y + r + 2 / scale);
+            ctx.globalAlpha = 1;
           }}
           autoPauseRedraw={false}
         />
@@ -268,7 +328,14 @@ export default function Home() {
             className={`inline-block h-2 w-2 rounded-full ${live ? "bg-emerald-400 animate-pulse" : "bg-white/30"}`}
           />
           {people.length} people · {sharedCount} shared interests · {live ? "live" : "connecting"}
+          {people.length > 0 && " · tap a star"}
         </p>
+        {focus && (
+          <div className="pointer-events-auto mt-4 max-w-sm rounded-xl border border-white/10 bg-black/50 p-3 backdrop-blur-md">
+            <p className="font-semibold">{focus.title}</p>
+            <p className="mt-1 text-sm text-white/70">{focus.sub}</p>
+          </div>
+        )}
       </div>
 
       <form
