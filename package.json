@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "qa": "node --env-file=.env.local scripts/qa.cjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
