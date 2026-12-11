@@ -1,36 +1,75 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Constellation
 
-## Getting Started
+**1st place at Supabase Builder Day Peshawar, 10 December 2026.** Built solo in 90 minutes.
 
-First, run the development server:
+Constellation is a live map of everyone in a room. You add your name and up to three tags, like
+`ai`, `flutter` or `fintech`, and appear as a star linked to everyone who shares a tag. Every
+screen updates the moment someone joins.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## What it does
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- **Join in seconds.** Name, up to three tags, and optionally where to find you. No sign-up.
+- **Live map.** A force-directed graph of everyone, linked by shared tags. New people fly in on
+  every screen.
+- **Tap a star** to see their funny title, where to find them, and an icebreaker based on what
+  you share.
+- **Wave and react.** A wave makes someone's star pulse on every screen and tells them who waved.
+  Emoji reactions float up on every screen in the room.
+- **Swipe for teammates** at `/match`. Swipe right on people you'd build with; if they swipe right
+  too, it's a match.
+- **Remove me** takes you off the map at any time.
+- **Scan to join.** A QR code, with a full-screen view for the projector.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## How it uses Supabase
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+**Database.** One `people` table. Row-level security lets the public read the map and add people,
+nothing else. Anything that needs to know who you are goes through Postgres functions that check a
+secret key kept only on your device, so there's no login:
 
-## Learn More
+| Function | What it does |
+|---|---|
+| `add_person` | Saves you and your device's key |
+| `delete_person` | Removes you, only with your key |
+| `like_person` | Records a right-swipe and says whether it's mutual |
+| `my_matches` | Lists your matches, only with your key |
 
-To learn more about Next.js, take a look at the following resources:
+The `person_keys` and `likes` tables are closed to the public entirely.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+**Realtime.** Each browser opens one channel and uses it two ways:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- **Postgres Changes** pushes every insert and delete on `people`, so stars appear and disappear
+  live.
+- **Broadcast** carries emoji, waves and match alerts between browsers without writing to the
+  database.
 
-## Deploy on Vercel
+It stays inside the free tier: one connection per visitor, no Presence, and emoji and waves are
+rate-limited.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Stack
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Next.js 16 (App Router) · React 19 · Tailwind CSS 4 · react-force-graph-2d · Supabase · Vercel
+
+## Run it yourself
+
+1. Create a Supabase project and run [`supabase/schema.sql`](supabase/schema.sql) in its SQL editor.
+2. Copy `.env.example` to `.env.local` and fill in your project URL and publishable (anon) key.
+3. Run `npm install`, then `npm run dev`, and open http://localhost:3000.
+
+`npm run qa` checks the security rules and Realtime against your project: it adds two test
+people, runs 32 checks and removes them again.
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `app/page.tsx` | The map: joining, the graph, cards, waves, emoji, QR code |
+| `app/match/page.tsx` | Swipe for teammates |
+| `lib/supabase.ts` | The Supabase client |
+| `lib/fun.ts` | Funny titles, avatars, the compatibility score |
+| `supabase/schema.sql` | Tables, security rules, functions and Realtime setup |
+| `scripts/qa.cjs` | Live checks of the security rules and Realtime |
+
+## The build
+
+The commit history is the build as it happened on 10 December 2026. Commits after the event add
+only this README, the schema file and the test script, and remove unused starter icons.
