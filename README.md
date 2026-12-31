@@ -68,8 +68,9 @@ people, runs 32 checks and removes them again.
 | `lib/fun.ts` | Funny titles, avatars, the compatibility score |
 | `supabase/schema.sql` | Tables, security rules, functions and Realtime setup |
 | `scripts/qa.cjs` | Live checks of the security rules and Realtime |
+| `AGENTS.md` | Rules for AI coding tools (`CLAUDE.md` points to it) |
 
 ## The build
 
-The commit history is the build as it happened on 10 December 2026. Commits after the event add
-only this README, the schema file and the test script, and remove unused starter icons.
+The commits dated 10 December 2026 are the 90-minute build as it happened. Anything later came after
+the event.
