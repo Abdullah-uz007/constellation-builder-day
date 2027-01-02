@@ -1,4 +1,4 @@
-// Same title logic as the map page, so a person gets the same title on both pages.
+// Shared identity helpers for the map and teammate cards.
 
 export function hue(s: string) {
   let h = 7;
@@ -55,11 +55,11 @@ const TAG_EMOJI: Record<string, string> = {
 };
 
 export function tagEmoji(t: string) {
-  return TAG_EMOJI[t] ?? "✨";
+  return (Object.hasOwn(TAG_EMOJI,t)?TAG_EMOJI[t]:null) ?? "✨";
 }
 
-// same no-violet palette as the map
-const PALETTE = ["62,207,142", "56,189,248", "245,166,35", "248,113,113", "45,212,191", "250,204,21", "251,146,60", "163,230,53", "96,165,250", "244,114,182"];
+// Avatar gradients
+const PALETTE = ["175,138,255", "56,189,248", "245,166,35", "248,113,113", "45,212,191", "250,204,21", "251,146,60", "163,230,53", "96,165,250", "244,114,182"];
 
 export function avatarColors(seed: string) {
   const h = hue(seed);

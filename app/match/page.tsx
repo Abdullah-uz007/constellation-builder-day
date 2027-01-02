@@ -4,8 +4,24 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEven
 import { supabase, type Person } from "@/lib/supabase";
 import { avatarColors, compatibility, funnyTitle, hue, initials, tagEmoji } from "@/lib/fun";
 
-const YES_QUIPS = ["Bold move. 😎", "Co-founder energy ⚡", "Hackathon soulmate?", "Shipping together 🚢", "Commit and push 💚", "That’s a yes from the jury"];
-const NO_QUIPS = ["Ouch. 🥶", "Left on read.", "Maybe next sprint.", "git reset --hard 💀", "They’ll be fine… probably", "Not today, recruiter."];
+import { sample } from "@/lib/sky";
+
+const YES_QUIPS = [
+  "Bold move. 😎",
+  "Co-founder energy ⚡",
+  "Hackathon soulmate?",
+  "Shipping together 🚢",
+  "Commit and push 💚",
+  "That’s a yes from the jury",
+];
+const NO_QUIPS = [
+  "Ouch. 🥶",
+  "Left on read.",
+  "Maybe next sprint.",
+  "git reset --hard 💀",
+  "They’ll be fine… probably",
+  "Not today, recruiter.",
+];
 const BURST = ["🤝", "🎉", "💚", "🚀", "✨", "🔥"];
 
 function buzz(p: number | number[]) {
@@ -20,7 +36,7 @@ function Avatar({ p, size = 88 }: { p: Person; size?: number }) {
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <div
         aria-hidden="true"
-        className="flex h-full w-full items-center justify-center rounded-full font-semibold text-[#0b1a12] shadow-lg"
+        className="flex h-full w-full items-center justify-center rounded-full font-semibold text-[#141125] shadow-lg"
         style={{
           background: `linear-gradient(135deg, rgb(${a}) 0%, rgb(${b}) 100%)`,
           fontSize: size * 0.36,
@@ -33,7 +49,7 @@ function Avatar({ p, size = 88 }: { p: Person; size?: number }) {
           <span
             key={t}
             aria-hidden="true"
-            className="flex items-center justify-center rounded-full border border-[#2E2E2E] bg-[#121212]"
+            className="flex items-center justify-center rounded-full border border-[#33354c] bg-[#0a0b16]"
             style={{ width: size * 0.32, height: size * 0.32, fontSize: size * 0.17 }}
           >
             {tagEmoji(t)}
@@ -45,6 +61,7 @@ function Avatar({ p, size = 88 }: { p: Person; size?: number }) {
 }
 
 export default function MatchPage() {
+  const [demo, setDemo] = useState(false);
   const [people, setPeople] = useState<Person[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [meId, setMeId] = useState<string | null>(null);
@@ -61,7 +78,7 @@ export default function MatchPage() {
   const [error, setError] = useState("");
   const start = useRef<{ x: number; y: number; t: number } | null>(null);
   const last = useRef<{ x: number; t: number }>({ x: 0, t: 0 });
-  const channelRef = useRef<any>(null);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
   async function loadMatches(id: string, k: string) {
     const { data } = await supabase.rpc("my_matches", { p_id: id, p_key: k });
@@ -70,51 +87,67 @@ export default function MatchPage() {
   }
 
   useEffect(() => {
-    let id: string | null = null;
-    let k = "";
-    try {
-      id = localStorage.getItem("constellation-me");
-      k = localStorage.getItem("constellation-key") || "";
-      setSwiped(JSON.parse(localStorage.getItem("constellation-swiped-" + id) || "[]"));
-    } catch {}
-    setMeId(id);
-    setKey(k);
-    supabase
-      .from("people")
-      .select("*")
-      .order("created_at", { ascending: true })
-      .limit(2000)
-      .then(({ data, error }) => {
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      if (new URLSearchParams(location.search).get("demo") === "1") {
+        const profile = JSON.parse(sessionStorage.getItem("demo-star") || "null");
+        setDemo(true);
         setLoaded(true);
-        if (error) setError(`Couldn’t load people: ${error.message}`);
-        if (data) setPeople(data as Person[]);
-      });
-    if (id && k) loadMatches(id, k);
-
-    const channel = supabase
-      .channel("room")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "people" }, (payload) => {
-        const p = payload.new as Person;
-        setPeople((prev) => (prev.some((q) => q.id === p.id) ? prev : [...prev, p]));
-      })
-      .on("postgres_changes", { event: "DELETE", schema: "public", table: "people" }, (payload) => {
-        const gone = (payload.old as { id?: string })?.id;
-        if (gone) setPeople((prev) => prev.filter((q) => q.id !== gone));
-      })
-      // someone just matched with you: confirm with the database before celebrating
-      .on("broadcast", { event: "match" }, async ({ payload }) => {
-        if (!id || !k || String(payload?.b ?? "") !== id) return;
-        const list = await loadMatches(id, k);
-        const who = list.find((p) => p.id === String(payload?.a ?? ""));
-        if (who) {
-          setPopup(who);
-          buzz([30, 60, 30, 60, 80]);
+        setPeople(profile ? [profile, ...sample] : sample);
+        if (profile) {
+          setMeId(profile.id);
+          setKey("demo");
         }
-      })
-      .subscribe();
-    channelRef.current = channel;
+        return;
+      }
+      let id: string | null = null;
+      let k = "";
+      try {
+        id = localStorage.getItem("constellation-me");
+        k = localStorage.getItem("constellation-key") || "";
+        setSwiped(JSON.parse(localStorage.getItem("constellation-swiped-" + id) || "[]"));
+      } catch {}
+      setMeId(id);
+      setKey(k);
+      supabase
+        .from("people")
+        .select("*")
+        .order("created_at", { ascending: true })
+        .limit(2000)
+        .then(({ data, error }) => {
+          setLoaded(true);
+          if (error) setError(`Couldn’t load people: ${error.message}`);
+          if (data) setPeople(data as Person[]);
+        });
+      if (id && k) loadMatches(id, k);
+
+      const channel = supabase
+        .channel("room")
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "people" }, (payload) => {
+          const p = payload.new as Person;
+          setPeople((prev) => (prev.some((q) => q.id === p.id) ? prev : [...prev, p]));
+        })
+        .on("postgres_changes", { event: "DELETE", schema: "public", table: "people" }, (payload) => {
+          const gone = (payload.old as { id?: string })?.id;
+          if (gone) setPeople((prev) => prev.filter((q) => q.id !== gone));
+        })
+        // someone just matched with you: confirm with the database before celebrating
+        .on("broadcast", { event: "match" }, async ({ payload }) => {
+          if (!id || !k || String(payload?.b ?? "") !== id) return;
+          const list = await loadMatches(id, k);
+          const who = list.find((p) => p.id === String(payload?.a ?? ""));
+          if (who) {
+            setPopup(who);
+            buzz([30, 60, 30, 60, 80]);
+          }
+        })
+        .subscribe();
+      channelRef.current = channel;
+    });
     return () => {
-      supabase.removeChannel(channel);
+      active = false;
+      if (channelRef.current) supabase.removeChannel(channelRef.current);
     };
   }, []);
 
@@ -151,7 +184,7 @@ export default function MatchPage() {
       setSwiped((s) => {
         const next = [...s, target.id];
         try {
-          localStorage.setItem("constellation-swiped-" + me.id, JSON.stringify(next));
+          if (!demo) localStorage.setItem("constellation-swiped-" + me.id, JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -161,7 +194,18 @@ export default function MatchPage() {
       setDy(0);
     }, 280);
     if (!like) return;
-    const { data, error } = await supabase.rpc("like_person", { p_from: me.id, p_key: key, p_to: target.id });
+    if (demo) {
+      setTimeout(() => {
+        setPopup(target);
+        setMatches((prev) => [...prev, target]);
+      }, 350);
+      return;
+    }
+    const { data, error } = await supabase.rpc("like_person", {
+      p_from: me.id,
+      p_key: key,
+      p_to: target.id,
+    });
     if (error) {
       setError("Couldn’t save that swipe. Only the phone that added you can swipe as you.");
       return;
@@ -184,7 +228,7 @@ export default function MatchPage() {
     setSwiped((s) => {
       const next = s.filter((x) => x !== lastMove.id);
       try {
-        localStorage.setItem("constellation-swiped-" + me.id, JSON.stringify(next));
+        if (!demo) localStorage.setItem("constellation-swiped-" + me.id, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -245,30 +289,31 @@ export default function MatchPage() {
     <main className="min-h-dvh overflow-x-hidden px-4 pb-10 pt-[max(1.5rem,env(safe-area-inset-top))] text-white">
       <div className="mx-auto max-w-md">
         <a
-          href="/"
-          className="inline-flex min-h-[44px] items-center text-sm text-white/60 transition hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3ECF8E]"
+          href={demo ? "/?demo=1" : "/"}
+          className="inline-flex min-h-[44px] items-center text-sm text-white/60 transition hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b9a3ff]"
         >
           ← Back to the map
         </a>
-        <p className="mt-2 text-xs font-medium uppercase tracking-[0.2em] text-[#3ECF8E]">
+        <p className="mt-2 text-xs font-medium uppercase tracking-[0.2em] text-[#b9a3ff]">
           <span translate="no">Supabase</span> Builder Day · Peshawar
         </p>
         <h1 className="mt-2 text-balance text-3xl font-semibold tracking-tight">Swipe for teammates</h1>
         <p className="mt-2 text-sm text-white/60">
-          Swipe right on people you’d build with. If they swipe right on you too, it’s a match.
+          {demo && <strong>Demo room · All likes simulate a match. </strong>}Swipe right on people you’d
+          build with. If they swipe right on you too, it’s a match.
         </p>
 
         {!loaded && <p className="mt-10 text-white/60">Loading the room…</p>}
 
         {loaded && (!me || !key) && (
-          <div className="mt-8 rounded-xl border border-[#2E2E2E] bg-[#1C1C1C] p-5">
+          <div className="mt-8 rounded-xl border border-[#33354c] bg-[#151627] p-5">
             <p className="font-semibold">Add yourself to the map first.</p>
             <p className="mt-1 text-sm text-white/60">
               Swiping uses the profile you added on this phone, so people know who liked them.
             </p>
             <a
-              href="/"
-              className="mt-4 inline-flex min-h-[44px] items-center rounded-lg bg-[#3ECF8E] px-4 font-semibold text-[#0b1a12] transition hover:bg-[#5BE0A3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3ECF8E]"
+              href={demo ? "/?demo=1" : "/"}
+              className="mt-4 inline-flex min-h-[44px] items-center rounded-lg bg-[#b9a3ff] px-4 font-semibold text-[#141125] transition hover:bg-[#d4c7ff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b9a3ff]"
             >
               Add me to the constellation
             </a>
@@ -281,7 +326,7 @@ export default function MatchPage() {
               {deck[1] && (
                 <div
                   aria-hidden="true"
-                  className="absolute inset-0 rounded-2xl border border-[#2E2E2E] bg-[#171717] p-6"
+                  className="absolute inset-0 rounded-2xl border border-[#33354c] bg-[#22233a] p-6"
                   style={{
                     transform: `scale(${0.93 + 0.07 * pull}) translateY(${14 * (1 - pull)}px)`,
                     opacity: 0.55 + 0.45 * pull,
@@ -300,7 +345,7 @@ export default function MatchPage() {
                   onPointerMove={onMove}
                   onPointerUp={onUp}
                   onPointerCancel={onUp}
-                  className="absolute inset-0 cursor-grab touch-none overflow-hidden rounded-2xl border border-[#2E2E2E] bg-[#1C1C1C] p-6 shadow-2xl will-change-transform active:cursor-grabbing"
+                  className="absolute inset-0 cursor-grab touch-none overflow-hidden rounded-2xl border border-[#33354c] bg-[#151627] p-6 shadow-2xl will-change-transform active:cursor-grabbing"
                   style={{
                     transform: `translate(${x}px, ${y}px) rotate(${x / 16}deg)`,
                     transition,
@@ -312,15 +357,21 @@ export default function MatchPage() {
                 >
                   <span
                     aria-hidden="true"
-                    className="absolute right-5 top-5 rotate-12 rounded-md border-2 border-[#3ECF8E] px-2 py-0.5 text-lg font-bold text-[#3ECF8E]"
-                    style={{ opacity: x > 0 ? pull : 0, transform: `rotate(12deg) scale(${0.8 + 0.3 * pull})` }}
+                    className="absolute right-5 top-5 rotate-12 rounded-md border-2 border-[#b9a3ff] px-2 py-0.5 text-lg font-bold text-[#b9a3ff]"
+                    style={{
+                      opacity: x > 0 ? pull : 0,
+                      transform: `rotate(12deg) scale(${0.8 + 0.3 * pull})`,
+                    }}
                   >
                     BUILD 🤝
                   </span>
                   <span
                     aria-hidden="true"
                     className="absolute left-5 top-5 rounded-md border-2 border-[#F87171] px-2 py-0.5 text-lg font-bold text-[#F87171]"
-                    style={{ opacity: x < 0 ? pull : 0, transform: `rotate(-12deg) scale(${0.8 + 0.3 * pull})` }}
+                    style={{
+                      opacity: x < 0 ? pull : 0,
+                      transform: `rotate(-12deg) scale(${0.8 + 0.3 * pull})`,
+                    }}
                   >
                     PASS 🙅
                   </span>
@@ -329,18 +380,20 @@ export default function MatchPage() {
                     <Avatar p={top.p} />
                     <div className="min-w-0">
                       <p className="break-words text-2xl font-semibold">{top.p.name}</p>
-                      <p className="mt-0.5 text-sm italic text-[#3ECF8E]">{funnyTitle(top.p.tags, top.p.id)}</p>
+                      <p className="mt-0.5 text-sm italic text-[#b9a3ff]">
+                        {funnyTitle(top.p.tags, top.p.id)}
+                      </p>
                     </div>
                   </div>
 
                   <div className="mt-5">
                     <div className="flex items-baseline justify-between text-sm">
                       <span className="text-white/60">Build compatibility</span>
-                      <span className="font-semibold tabular-nums text-[#3ECF8E]">{top.compat.pct}%</span>
+                      <span className="font-semibold tabular-nums text-[#b9a3ff]">{top.compat.pct}%</span>
                     </div>
-                    <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#2E2E2E]">
+                    <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#33354c]">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#3ECF8E] to-[#FACC15]"
+                        className="h-full rounded-full bg-gradient-to-r from-[#b9a3ff] to-[#67e9d2]"
                         style={{ width: `${top.compat.pct}%`, transition: "width 600ms ease-out" }}
                       />
                     </div>
@@ -353,8 +406,8 @@ export default function MatchPage() {
                         key={t}
                         className={
                           top.shared.includes(t)
-                            ? "rounded-full border border-[#3ECF8E]/60 bg-[#3ECF8E]/15 px-3 py-1 text-sm text-[#3ECF8E]"
-                            : "rounded-full border border-[#2E2E2E] px-3 py-1 text-sm text-white/70"
+                            ? "rounded-full border border-[#b9a3ff]/60 bg-[#b9a3ff]/15 px-3 py-1 text-sm text-[#b9a3ff]"
+                            : "rounded-full border border-[#33354c] px-3 py-1 text-sm text-white/70"
                         }
                       >
                         {tagEmoji(t)} #{t}
@@ -377,12 +430,14 @@ export default function MatchPage() {
                   </p>
                 </div>
               ) : (
-                <div className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#2E2E2E] p-6 text-center">
+                <div className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#33354c] p-6 text-center">
                   <p className="text-4xl" aria-hidden="true">
                     🌌
                   </p>
                   <p className="mt-2 font-semibold">You’ve seen everyone.</p>
-                  <p className="mt-1 text-sm text-white/60">New people show up here the second they join.</p>
+                  <p className="mt-1 text-sm text-white/60">
+                    New people show up here the second they join.
+                  </p>
                 </div>
               )}
 
@@ -392,7 +447,7 @@ export default function MatchPage() {
                   aria-live="polite"
                   className={`toast-in pointer-events-none absolute -bottom-3 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border px-3 py-1 text-sm font-medium ${
                     quip.yes
-                      ? "border-[#3ECF8E]/50 bg-[#0f2a1d] text-[#3ECF8E]"
+                      ? "border-[#b9a3ff]/50 bg-[#0f2a1d] text-[#b9a3ff]"
                       : "border-[#F87171]/50 bg-[#2a1414] text-[#F87171]"
                   }`}
                 >
@@ -407,7 +462,7 @@ export default function MatchPage() {
                 onClick={() => decide(false)}
                 disabled={!top}
                 aria-label="Pass"
-                className="flex h-14 w-14 items-center justify-center rounded-full border border-[#2E2E2E] bg-[#1C1C1C] text-xl text-[#F87171] transition hover:-translate-y-0.5 hover:border-[#F87171] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3ECF8E] active:scale-90 disabled:opacity-40"
+                className="flex h-14 w-14 items-center justify-center rounded-full border border-[#33354c] bg-[#151627] text-xl text-[#F87171] transition hover:-translate-y-0.5 hover:border-[#F87171] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b9a3ff] active:scale-90 disabled:opacity-40"
               >
                 ✕
               </button>
@@ -416,7 +471,7 @@ export default function MatchPage() {
                 onClick={undo}
                 disabled={!lastMove || lastMove.like}
                 aria-label="Undo last pass"
-                className="flex h-11 w-11 items-center justify-center rounded-full border border-[#2E2E2E] bg-[#1C1C1C] text-base text-[#FACC15] transition hover:-translate-y-0.5 hover:border-[#FACC15] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3ECF8E] active:scale-90 disabled:opacity-30"
+                className="flex h-11 w-11 items-center justify-center rounded-full border border-[#33354c] bg-[#151627] text-base text-[#67e9d2] transition hover:-translate-y-0.5 hover:border-[#67e9d2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b9a3ff] active:scale-90 disabled:opacity-30"
               >
                 ↩
               </button>
@@ -424,7 +479,7 @@ export default function MatchPage() {
                 type="button"
                 onClick={() => decide(true)}
                 disabled={!top}
-                className="flex h-14 items-center justify-center gap-2 rounded-full bg-[#3ECF8E] px-6 font-semibold text-[#0b1a12] transition hover:-translate-y-0.5 hover:bg-[#5BE0A3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3ECF8E] active:scale-95 disabled:opacity-40"
+                className="flex h-14 items-center justify-center gap-2 rounded-full bg-[#b9a3ff] px-6 font-semibold text-[#141125] transition hover:-translate-y-0.5 hover:bg-[#d4c7ff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b9a3ff] active:scale-95 disabled:opacity-40"
               >
                 🤝 Build together
               </button>
@@ -444,7 +499,10 @@ export default function MatchPage() {
             ) : (
               <ul className="mt-3 space-y-2">
                 {matches.map((m) => (
-                  <li key={m.id} className="flex items-center gap-3 rounded-lg border border-[#3ECF8E]/40 bg-[#1C1C1C] p-3">
+                  <li
+                    key={m.id}
+                    className="flex items-center gap-3 rounded-lg border border-[#b9a3ff]/40 bg-[#151627] p-3"
+                  >
                     <Avatar p={m} size={44} />
                     <div className="min-w-0">
                       <p className="font-semibold">{m.name}</p>
@@ -480,7 +538,7 @@ export default function MatchPage() {
               </span>
             ))}
           </div>
-          <div className="toast-in relative w-full max-w-sm rounded-2xl border border-[#3ECF8E]/60 bg-[#1C1C1C] p-6 text-center">
+          <div className="toast-in relative w-full max-w-sm rounded-2xl border border-[#b9a3ff]/60 bg-[#151627] p-6 text-center">
             <div className="flex items-center justify-center">
               <Avatar p={me} size={72} />
               <span className="-mx-1 z-10 text-3xl" aria-hidden="true">
@@ -488,7 +546,7 @@ export default function MatchPage() {
               </span>
               <Avatar p={popup} size={72} />
             </div>
-            <p className="mt-4 text-2xl font-semibold text-[#3ECF8E]">It’s a match!</p>
+            <p className="mt-4 text-2xl font-semibold text-[#b9a3ff]">It’s a match!</p>
             <p className="mt-2 text-white/80">
               You and {popup.name} both want to build together.
               {popup.find_me ? ` Find them at 📍 ${popup.find_me}.` : " Go find them in the room."}
@@ -497,7 +555,7 @@ export default function MatchPage() {
               type="button"
               autoFocus
               onClick={() => setPopup(null)}
-              className="mt-5 min-h-[44px] w-full rounded-lg bg-[#3ECF8E] font-semibold text-[#0b1a12] transition hover:bg-[#5BE0A3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3ECF8E]"
+              className="mt-5 min-h-[44px] w-full rounded-lg bg-[#b9a3ff] font-semibold text-[#141125] transition hover:bg-[#d4c7ff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b9a3ff]"
             >
               Keep swiping
             </button>
